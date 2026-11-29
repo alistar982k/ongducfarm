@@ -1340,7 +1340,8 @@
             }
 
             initAuthListener();
-
+            initGoogleSignInButton(); // Gọi vẽ nút Google ngay lập tức
+            
             if (supabaseClient) {
                 setInterval(() => {
                     if (db.currentUser) {
@@ -3541,9 +3542,7 @@
     <script>
         if ('serviceWorker' in navigator) {
             window.addEventListener('load', () => {
-                const swCode = `self.addEventListener('fetch', function(event) {});`;
-                const blob = new Blob([swCode], { type: 'application/javascript' });
-                navigator.serviceWorker.register(URL.createObjectURL(blob)).catch(console.error);
+                navigator.serviceWorker.register('./sw.js').catch(console.error);
             });
         }
     </script>
