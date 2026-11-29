@@ -22,6 +22,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <!-- Supabase JS Client -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <!-- Google Identity Services (Đăng nhập trực tiếp hiện tên Ông Đức Farm) -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
     <!-- SheetJS for Excel Export -->
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <!-- html2pdf for PDF Export -->
@@ -84,11 +86,13 @@
         <p class="text-xs text-slate-500">Sử dụng tài khoản Google (Gmail) đã được Chủ trang trại cấp quyền để vào hệ thống.</p>
     </div>
 
-    <button id="btnGoogleLogin" type="button" onclick="handleOAuthLogin('google')" 
-        class="w-full py-3.5 px-4 bg-white hover:bg-slate-50 active:scale-[0.99] text-slate-700 font-bold rounded-xl text-sm border-2 border-slate-200 hover:border-emerald-500 shadow-sm transition flex items-center justify-center space-x-3">
-        <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google" class="w-5 h-5">
-        <span>Đăng Nhập Bằng Google</span>
-    </button>
+    <!-- NÚT ĐĂNG NHẬP GOOGLE TRỰC TIẾP -->
+<div class="flex justify-center">
+    <div id="googleBtnContainer" class="w-full flex justify-center"></div>
+</div>
+
+    <!-- KHUNG HIỂN THỊ TRẠNG THÁI / LỖI ĐĂNG NHẬP -->
+    <div id="loginStatusBox" class="hidden rounded-xl p-3 text-xs font-bold text-center"></div>
 
     <div class="bg-emerald-50 border border-emerald-100 rounded-xl p-3 text-[11px] text-emerald-800 flex items-start space-x-2">
         <i class="fa-solid fa-shield-halved text-emerald-600 mt-0.5"></i>
@@ -1213,8 +1217,16 @@
     <!-- Lightbox & Confirm & Toast -->
     <div id="imageLightboxModal" class="fixed inset-0 bg-black/90 z-[100] hidden flex items-center justify-center p-4"><img id="lightboxImage" class="max-h-[80vh] max-w-full rounded-2xl shadow-2xl"><p id="lightboxCaption" class="text-white mt-3 text-sm font-medium hidden"></p><button onclick="closeModal('imageLightboxModal')" class="absolute top-4 right-4 text-white text-3xl hover:text-slate-300">×</button></div>
     <div id="confirmModal" class="fixed inset-0 bg-slate-900/60 z-[9999] hidden flex items-center justify-center p-4">
-    <div id="toast" class="fixed bottom-5 right-5 z-50 transform translate-y-20 opacity-0 transition-all bg-slate-900 text-white px-4 py-3 rounded-2xl flex items-center space-x-3 text-xs shadow-xl border border-slate-700"><i id="toastIcon"></i><span id="toastMessage"></span></div>
-
+        <div class="bg-white p-6 rounded-3xl w-full max-w-sm shadow-2xl text-center space-y-3">
+            <h3 id="confirmTitle" class="font-bold text-slate-800 text-sm">Xác nhận</h3>
+            <p id="confirmMessage" class="text-xs text-slate-500 whitespace-pre-line"></p>
+            <div class="flex space-x-2 pt-2">
+                <button onclick="closeModal('confirmModal')" class="flex-1 py-2.5 bg-slate-100 rounded-xl font-bold text-xs text-slate-700">Hủy</button>
+                <button id="confirmBtn" class="flex-1 py-2.5 bg-rose-600 text-white rounded-xl font-bold text-xs">Xác nhận</button>
+            </div>
+        </div>
+    </div>
+    <div id="toast" class="fixed bottom-5 right-5 z-[9999] transform translate-y-20 opacity-0 transition-all bg-slate-900 text-white px-4 py-3 rounded-2xl flex items-center space-x-3 text-xs shadow-xl border border-slate-700"><i id="toastIcon"></i><span id="toastMessage"></span></div>
     <script>
         // HÀM LẤY MÚI GIỜ CHUẨN VIỆT NAM (UTC+7) TỰ ĐỘNG CHO MỌI THIẾT BỊ ĐẢM BẢO GIỜ 24H
         function getVNTime() {
@@ -1369,10 +1381,25 @@
         function saveLocalState() { localStorage.setItem('ongducfarm_state', JSON.stringify(db)); }
 
         // LẮNG NGHE TRẠNG THÁI ĐĂNG NHẬP OAUTH TỪ SUPABASE
-        function initAuthListener() {
-            if (!supabaseClient) return showLoginView();
+        function setLoginStatus(msg, type = 'info') {
+            const box = document.getElementById('loginStatusBox');
+            if (!box) return;
+            if (!msg) { box.classList.add('hidden'); return; }
+            box.classList.remove('hidden');
+            box.className = type === 'error'
+                ? 'rounded-xl p-3 text-xs font-bold bg-rose-50 border border-rose-200 text-rose-700 text-center'
+                : 'rounded-xl p-3 text-xs font-bold bg-blue-50 border border-blue-200 text-blue-700 text-center';
+            box.innerText = msg;
+        }
 
-            supabaseClient.auth.onAuthStateChange(async (event, session) => {
+        // LẮNG NGHE TRẠNG THÁI ĐĂNG NHẬP OAUTH (ĐÃ SỬA LỖI ĐỨNG HÌNH)
+        function initAuthListener() {
+            if (!supabaseClient) {
+                setLoginStatus('Lỗi: Không khởi tạo được Supabase Client!', 'error');
+                return showLoginView();
+            }
+
+            supabaseClient.auth.onAuthStateChange((event, session) => {
                 if (event === 'SIGNED_OUT' || !session || !session.user) {
                     db.currentUser = null;
                     showLoginView();
@@ -1380,56 +1407,96 @@
                 }
 
                 if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED') {
-                    // Làm sạch token/code trên thanh địa chỉ sau khi Google chuyển hướng về
-                    if (window.location.hash.includes('access_token') || window.location.search.includes('code=')) {
-                        window.history.replaceState(null, '', window.location.pathname);
-                    }
+                    setTimeout(async () => {
+                        if (window.location.hash) {
+                            window.history.replaceState(null, '', window.location.pathname + window.location.search);
+                        }
 
-                    const userEmail = session.user.email;
-                    if (db.currentUser && db.currentUser.email.toLowerCase() === userEmail.toLowerCase()) {
-                        return;
-                    }
-                    if (isAuthProcessing) return;
-                    isAuthProcessing = true;
+                        const userEmail = session.user.email;
+                        if (db.currentUser && db.currentUser.email.toLowerCase() === userEmail.toLowerCase()) {
+                            return;
+                        }
+                        if (isAuthProcessing) return;
+                        isAuthProcessing = true;
 
-                    try {
-                        await fetchUserProfile(userEmail);
-                    } finally {
-                        isAuthProcessing = false;
-                    }
+                        setLoginStatus(`Đã xác thực Google (${userEmail}). Đang tải dữ liệu...`, 'info');
+                        try {
+                            await fetchUserProfile(userEmail);
+                        } catch (err) {
+                            console.error('Lỗi đăng nhập:', err);
+                            setLoginStatus('Lỗi xử lý đăng nhập: ' + err.message, 'error');
+                            showLoginView();
+                        } finally {
+                            isAuthProcessing = false;
+                        }
+                    }, 0);
                 }
             });
         }
 
         // XỬ LÝ BẤM NÚT ĐĂNG NHẬP BẰNG GOOGLE
-        async function handleOAuthLogin(provider = 'google') {
-            if (!supabaseClient) return showToast('Lỗi cấu hình Supabase Client!', 'error');
+        const GOOGLE_CLIENT_ID = '918567613494-eamb63cuvo2o5jnuil66trj4ldnergun.apps.googleusercontent.com';
+        let currentRawNonce = '';
 
-            if (window.location.protocol === 'file:') {
-                return showToast('Google OAuth không chạy được trên file://. Hãy chạy qua Localhost hoặc Web HTTPS!', 'error');
+        // Tạo mã bảo mật Nonce chuẩn cho Supabase + Google
+        async function generateGoogleNonce() {
+            const bytes = new Uint8Array(32);
+            crypto.getRandomValues(bytes);
+            const rawNonce = btoa(String.fromCharCode(...bytes));
+            const hashBuffer = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawNonce));
+            const hashedNonce = Array.from(new Uint8Array(hashBuffer))
+                .map(b => b.toString(16).padStart(2, '0')).join('');
+            return { rawNonce, hashedNonce };
+        }
+
+        // Khởi tạo nút Đăng nhập Google (hiện trực tiếp tên Ông Đức Farm)
+        async function initGoogleSignInButton() {
+            const container = document.getElementById('googleBtnContainer');
+            if (!container) return;
+
+            if (!window.google || !window.google.accounts || !window.google.accounts.id) {
+                setTimeout(initGoogleSignInButton, 300);
+                return;
             }
 
-            const btn = document.getElementById('btnGoogleLogin');
-            const originalHTML = btn.innerHTML;
-            btn.disabled = true;
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-emerald-600"></i> <span>Đang kết nối Google...</span>';
+            const { rawNonce, hashedNonce } = await generateGoogleNonce();
+            currentRawNonce = rawNonce;
 
-            const redirectUrl = window.location.origin + window.location.pathname;
+            window.google.accounts.id.initialize({
+                client_id: GOOGLE_CLIENT_ID,
+                callback: handleGoogleCredentialResponse,
+                nonce: hashedNonce,
+                use_fedcm_for_prompt: true
+            });
 
-            const { error } = await supabaseClient.auth.signInWithOAuth({
-                provider: provider,
-                options: {
-                    redirectTo: redirectUrl,
-                    queryParams: {
-                        prompt: 'select_account'
-                    }
-                }
+            container.innerHTML = '';
+            window.google.accounts.id.renderButton(container, {
+                theme: 'outline',
+                size: 'large',
+                type: 'standard',
+                shape: 'pill',
+                text: 'signin_with',
+                logo_alignment: 'left',
+                width: 320,
+                locale: 'vi'
+            });
+        }
+
+        // Nhận token từ Google và đăng nhập thẳng vào Supabase
+        async function handleGoogleCredentialResponse(response) {
+            if (!supabaseClient) return setLoginStatus('Lỗi cấu hình Supabase Client!', 'error');
+            setLoginStatus('Đang xác thực tài khoản với hệ thống...', 'info');
+
+            const { data, error } = await supabaseClient.auth.signInWithIdToken({
+                provider: 'google',
+                token: response.credential,
+                nonce: currentRawNonce
             });
 
             if (error) {
-                showToast('Lỗi đăng nhập OAuth: ' + error.message, 'error');
-                btn.disabled = false;
-                btn.innerHTML = originalHTML;
+                console.error('Lỗi signInWithIdToken:', error);
+                setLoginStatus('Lỗi đăng nhập: ' + error.message, 'error');
+                initGoogleSignInButton();
             }
         }
 
@@ -1444,16 +1511,19 @@
 
             if (error) {
                 console.error('Lỗi đọc bảng users:', error);
-                showToast('Không đọc được quyền từ DB (Kiểm tra lại RLS bảng users)!', 'error');
+                setLoginStatus(`Lỗi đọc bảng users trên Supabase: ${error.message}`, 'error');
+                showToast('Không đọc được quyền từ DB!', 'error');
                 await supabaseClient.auth.signOut();
                 showLoginView();
                 return;
             }
 
             if (profile) {
+                setLoginStatus('');
                 await loginSuccess(profile);
             } else {
-                showToast(`Email "${cleanEmail}" chưa được cấp quyền vào Ông Đức Farm!`, 'error');
+                setLoginStatus(`Email "${cleanEmail}" chưa có trong bảng users của Ông Đức Farm!`, 'error');
+                showToast(`Email "${cleanEmail}" chưa được cấp quyền!`, 'error');
                 await supabaseClient.auth.signOut();
                 showLoginView();
             }
@@ -1463,11 +1533,7 @@
             document.getElementById('loginView').classList.remove('hidden');
             document.getElementById('mainView').classList.add('hidden');
             document.getElementById('mainView').classList.remove('flex');
-            const btn = document.getElementById('btnGoogleLogin');
-            if (btn) {
-                btn.disabled = false;
-                btn.innerHTML = '<img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google" class="w-5 h-5"><span>Đăng Nhập Bằng Google</span>';
-            }
+            initGoogleSignInButton();
         }
 
         function handleLogout() {
