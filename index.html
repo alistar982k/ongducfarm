@@ -247,7 +247,7 @@
             <section id="view-dashboard" class="content-view space-y-6">
                 <div id="lowStockAlerts" class="space-y-2 empty:hidden"></div>
 
-                <div class="bg-gradient-to-r from-emerald-900 via-emerald-800 to-slate-900 rounded-3xl p-6 text-white shadow-xl relative overflow-hidden">
+                <div class="bg-gradient-to-r from-emerald-900 via-emerald-800 to-slate-900 rounded-3xl p-6 text-white shadow-xl relative overflow-hidden hidden">
                     <div class="relative z-10 space-y-2">
                         <span class="bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-wider">Hệ Thống Canh Tác Thời Gian Thực Cloud</span>
                         <h2 class="text-xl sm:text-2xl font-black">Bảng Điều Khiển Ông Đức Farm Tếch Chô Lô Gi</h2>
@@ -764,24 +764,46 @@
                 <!-- LỚP NỀN MỜ ĐỂ CHẠM RA NGOÀI ĐÓNG SIDEBAR TRÊN MOBILE -->
                 <div id="aiSidebarBackdrop" onclick="toggleAiHistorySidebar(false)" class="hidden absolute inset-0 bg-slate-900/50 backdrop-blur-[1px] z-20 transition-opacity"></div>
 
-                <!-- SIDEBAR LỊCH SỬ TỪ CLOUD -->
-                <div id="aiHistorySidebar" class="w-[82vw] max-w-xs sm:w-72 bg-slate-50 border-r border-slate-200 flex flex-col absolute inset-y-0 left-0 transform -translate-x-full transition-transform duration-300 z-30 shadow-2xl">
-                    <div class="p-3 border-b border-slate-200 bg-white flex justify-between items-center">
-                        <h4 class="font-bold text-slate-700 text-xs flex items-center">
-                            <i class="fa-solid fa-cloud text-blue-500 mr-1.5"></i>Lịch Sử Trò Chuyện
-                        </h4>
-                        <div class="flex items-center space-x-1.5">
-                            <button onclick="startNewAiChat()" class="text-xs bg-purple-100 text-purple-700 active:bg-purple-200 px-2.5 py-1.5 rounded-lg font-bold transition flex items-center">
-                                <i class="fa-solid fa-plus mr-1"></i>Mới
-                            </button>
-                            <button onclick="toggleAiHistorySidebar(false)" class="w-8 h-8 flex items-center justify-center text-slate-500 hover:text-rose-500 bg-slate-100 rounded-lg transition">
-                                <i class="fa-solid fa-xmark"></i>
+                <!-- LỚP NỀN MỜ CHỈ HIỆN TRÊN MOBILE/TABLET -->
+                <div id="aiSidebarBackdrop" onclick="toggleAiHistorySidebar(false)" class="hidden lg:hidden absolute inset-0 bg-slate-900/50 backdrop-blur-[1px] z-20 transition-opacity"></div>
+
+                <!-- SIDEBAR LỊCH SỬ TỪ CLOUD (CỐ ĐỊNH TRÊN PC, TRƯỢT TRÊN MOBILE) -->
+                <div id="aiHistorySidebar" class="w-[84vw] max-w-xs sm:w-72 lg:w-72 bg-slate-50 border-r border-slate-200 flex flex-col absolute lg:static inset-y-0 left-0 transform -translate-x-full lg:translate-x-0 transition-transform duration-300 z-30 shadow-2xl lg:shadow-none flex-shrink-0">
+                    <!-- Thanh tiêu đề Sidebar -->
+                    <div class="p-3 border-b border-slate-200 bg-white space-y-2.5 flex-shrink-0">
+                        <div class="flex justify-between items-center">
+                            <h4 class="font-bold text-slate-700 text-xs flex items-center">
+                                <i class="fa-solid fa-clock-rotate-left text-purple-600 mr-1.5"></i>
+                                <span>Lịch Sử Chat</span>
+                                <span id="aiHistoryCount" class="ml-1.5 px-1.5 py-0.5 text-[10px] rounded-full bg-purple-100 text-purple-700 font-bold">0</span>
+                            </h4>
+                            <div class="flex items-center space-x-1">
+                                <button id="btnSyncAiHistory" type="button" onclick="syncAiHistoryFromCloud(true)" class="w-8 h-8 flex items-center justify-center text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition" title="Tải lại từ Cloud">
+                                    <i class="fa-solid fa-arrows-rotate text-xs"></i>
+                                </button>
+                                <button type="button" onclick="startNewAiChat()" class="text-xs bg-purple-600 hover:bg-purple-700 text-white px-2.5 py-1.5 rounded-lg font-bold transition flex items-center shadow-sm" title="Cuộc trò chuyện mới">
+                                    <i class="fa-solid fa-plus mr-1"></i>Mới
+                                </button>
+                                <button type="button" onclick="toggleAiHistorySidebar(false)" class="lg:hidden w-8 h-8 flex items-center justify-center text-slate-500 hover:text-rose-500 bg-slate-100 rounded-lg transition">
+                                    <i class="fa-solid fa-xmark"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Ô tìm kiếm nhanh theo cả câu hỏi & câu trả lời -->
+                        <div class="relative">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-400 text-[11px]"></i>
+                            <input type="text" id="aiHistorySearchInput" oninput="renderAiHistoryList()" placeholder="Tìm câu hỏi, mã lô, vật tư..." 
+                                class="w-full pl-8 pr-7 py-1.5 bg-slate-100 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-purple-500 focus:bg-white transition">
+                            <button type="button" id="btnClearAiSearch" onclick="document.getElementById('aiHistorySearchInput').value=''; renderAiHistoryList();" class="hidden absolute right-2 top-1.5 w-5 h-5 text-slate-400 hover:text-slate-600 flex items-center justify-center">
+                                <i class="fa-solid fa-circle-xmark text-xs"></i>
                             </button>
                         </div>
                     </div>
-                    <div id="aiHistoryList" class="flex-1 overflow-y-auto custom-scrollbar p-2.5 space-y-2"></div>
-                </div>
 
+                    <!-- Danh sách các phiên trò chuyện gom nhóm theo ngày -->
+                    <div id="aiHistoryList" class="flex-1 overflow-y-auto custom-scrollbar p-2.5 space-y-3"></div>
+                </div>
                 <!-- CHAT MAIN WINDOW -->
                 <div class="flex-1 flex flex-col relative min-w-0 min-h-0 bg-slate-50">
                     <!-- Cửa sổ tin nhắn -->
@@ -792,8 +814,7 @@
                                 <i class="fa-solid fa-robot text-[11px] sm:text-xs"></i>
                             </div>
                             <div class="bg-white border border-purple-100 p-3.5 sm:p-4 rounded-2xl rounded-tl-sm text-[13px] sm:text-sm text-slate-700 shadow-sm leading-relaxed">
-                                <p class="font-bold text-purple-800 mb-1">Chào Sếp! 👋</p>
-                                Mình đã kết nối sẵn dữ liệu **kho, nhật ký, sổ quỹ và các lô nuôi trồng** của Ông Đức Farm. Chọn nhanh tác vụ bên dưới hoặc gõ câu hỏi nhé!
+                                <p class="font-bold text-purple-800 mb-1">Chào Bạn Nhỏ! 👋</p>
                             </div>
                         </div>
                     </div>
@@ -1392,7 +1413,9 @@
                 const tables = ['batches', 'categories', 'locations', 'inventory', 'users', 'cameras', 'logs', 'harvests', 'tasks', 'ledger', 'chat_sessions'];
                 for (const table of tables) {
                     let query = supabaseClient.from(table).select('*');
-                    if (['logs', 'harvests', 'tasks', 'ledger', 'chat_sessions'].includes(table)) {
+                    if (table === 'chat_sessions') {
+                        query = query.order('created_at', { ascending: false }).limit(500);
+                    } else if (['logs', 'harvests', 'tasks', 'ledger'].includes(table)) {
                         query = query.limit(200);
                     }
                     const { data, error } = await query;
@@ -3241,6 +3264,44 @@
         let isAiSidebarOpen = false;
         let currentAiSessionId = 'session-' + Date.now(); // Biến mới để quản lý Phiên
 
+        function escapeHtmlText(str) {
+            return String(str || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function toVNDateObj(isoStr) {
+            const d = new Date(isoStr || Date.now());
+            if (isNaN(d)) return getVNTime();
+            const utc = d.getTime() + (d.getTimezoneOffset() * 60000);
+            return new Date(utc + (3600000 * 7));
+        }
+
+        function getDateGroupLabel(isoStr) {
+            const target = toVNDateObj(isoStr);
+            const now = getVNTime();
+            const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const startOfTarget = new Date(target.getFullYear(), target.getMonth(), target.getDate());
+            const diffDays = Math.round((startOfToday - startOfTarget) / 86400000);
+
+            if (diffDays <= 0) return 'Hôm nay';
+            if (diffDays === 1) return 'Hôm qua';
+            if (diffDays <= 7) return '7 ngày qua';
+            return `Tháng ${target.getMonth() + 1}/${target.getFullYear()}`;
+        }
+
+        function formatChatTimeShort(isoStr) {
+            const d = toVNDateObj(isoStr);
+            const hh = String(d.getHours()).padStart(2, '0');
+            const mm = String(d.getMinutes()).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
+            const mo = String(d.getMonth() + 1).padStart(2, '0');
+            return `${hh}:${mm} • ${dd}/${mo}`;
+        }
+
         function closeAIModal() {
             toggleAiHistorySidebar(false);
             closeModal('aiAssistantModal');
@@ -3260,7 +3321,37 @@
             }
         }
 
-        function startNewAiChat() {
+        // KÉO LỊCH SỬ CHAT MỚI NHẤT TỪ SUPABASE (SẮP XẾP GIẢM DẦN THEO THỜI GIAN)
+        async function syncAiHistoryFromCloud(showNotice = false) {
+            if (!supabaseClient) return;
+            const icon = document.querySelector('#btnSyncAiHistory i');
+            if (icon) icon.classList.add('fa-spin');
+
+            try {
+                const { data, error } = await supabaseClient
+                    .from('chat_sessions')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(500);
+
+                if (error) {
+                    console.error('Lỗi tải lịch sử chat từ Supabase:', error);
+                    if (showNotice) showToast('Lỗi tải lịch sử Cloud: ' + error.message, 'error');
+                    return;
+                }
+
+                if (data) {
+                    db.chat_sessions = data;
+                    saveLocalState();
+                    renderAiHistoryList();
+                    if (showNotice) showToast('Đã đồng bộ lịch sử trò chuyện!', 'success');
+                }
+            } finally {
+                if (icon) icon.classList.remove('fa-spin');
+            }
+        }
+
+        function startNewAiChat(showNotice = false) {
             currentAiSessionId = 'session-' + Date.now();
             aiChatHistory = [];
             const chatWindow = document.getElementById('aiChatWindow');
@@ -3269,10 +3360,10 @@
             }
             toggleAiHistorySidebar(false);
             renderAiHistoryList();
-            // Chỉ tự động bật bàn phím trên PC, tránh che màn hình trên điện thoại
             if (window.innerWidth >= 768) {
                 document.getElementById('aiChatInput')?.focus();
             }
+            if (showNotice) showToast('Đã tạo cuộc trò chuyện mới!', 'info');
         }
 
         function loadAiChatSession(sessionId) {
@@ -3287,23 +3378,38 @@
                 .filter(msg => msg.session_id === sessionId)
                 .sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
 
+            if (sessionMsgs.length === 0) {
+                showToast('Cuộc trò chuyện này chưa có nội dung!', 'info');
+                return;
+            }
+
             sessionMsgs.forEach(msg => {
-                const role = msg.role;
+                const role = msg.role === 'user' ? 'user' : 'model';
                 aiChatHistory.push({ role: role, parts: [{ text: msg.content }] });
                 appendMessageToChat(role, role === 'user' ? msg.content : parseAIMarkdown(msg.content));
             });
 
             toggleAiHistorySidebar(false);
             renderAiHistoryList();
+            setTimeout(() => {
+                if (chatWindow) chatWindow.scrollTop = chatWindow.scrollHeight;
+            }, 60);
         }
 
-        function openAIModal() {
+        async function openAIModal() {
             if (db.currentRole === 'viewer') return showToast('Bạn không có quyền sử dụng Trợ lý AI!', 'error');
             openModal('aiAssistantModal');
-            document.body.style.overflow = 'hidden'; // Khóa cuộn nền phía sau trên Mobile
+            document.body.style.overflow = 'hidden';
 
-            startNewAiChat();
-            renderAiHistoryList();
+            // Giữ nguyên cuộc trò chuyện đang mở dở, chỉ tạo mới nếu cửa sổ chat đang trống
+            if (aiChatHistory.length === 0) {
+                startNewAiChat(false);
+            } else {
+                renderAiHistoryList();
+            }
+
+            // Đồng bộ ngầm từ Cloud để luôn có tin nhắn mới nhất giữa điện thoại và máy tính
+            syncAiHistoryFromCloud(false);
 
             setTimeout(() => {
                 const tx = document.getElementById('aiChatInput');
@@ -3318,47 +3424,100 @@
 
         function renderAiHistoryList() {
             const listContainer = document.getElementById('aiHistoryList');
+            const countEl = document.getElementById('aiHistoryCount');
+            const searchInput = document.getElementById('aiHistorySearchInput');
+            const clearBtn = document.getElementById('btnClearAiSearch');
             if (!listContainer) return;
-            const cloudHistory = db.chat_sessions || [];
 
-            if (cloudHistory.length === 0) {
-                listContainer.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">Chưa có lịch sử trò chuyện.</p>';
+            const keyword = (searchInput?.value || '').trim().toLowerCase();
+            if (clearBtn) clearBtn.classList.toggle('hidden', !keyword);
+
+            const cloudHistory = (db.chat_sessions || []).filter(m => m && m.session_id && m.content);
+
+            // Nhóm tin nhắn theo session_id
+            const sessionsMap = {};
+            cloudHistory.forEach(msg => {
+                const sid = msg.session_id;
+                if (!sessionsMap[sid]) sessionsMap[sid] = [];
+                sessionsMap[sid].push(msg);
+            });
+
+            // Chuẩn hóa danh sách phiên + lọc tìm kiếm
+            let sessionList = Object.keys(sessionsMap).map(sid => {
+                const msgs = sessionsMap[sid].slice().sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+                const firstUserMsg = msgs.find(m => m.role === 'user');
+                const lastMsg = msgs[msgs.length - 1];
+                const rawTitle = (firstUserMsg ? firstUserMsg.content : msgs[0].content).replace(/\s+/g, ' ').trim();
+                const rawPreview = (lastMsg ? lastMsg.content : '').replace(/[*#`]/g, '').replace(/\s+/g, ' ').trim();
+                const searchableText = msgs.map(m => m.content).join(' ').toLowerCase();
+
+                return {
+                    id: sid,
+                    title: rawTitle.substring(0, 48) + (rawTitle.length > 48 ? '...' : ''),
+                    preview: rawPreview.substring(0, 58) + (rawPreview.length > 58 ? '...' : ''),
+                    count: msgs.length,
+                    lastTime: lastMsg?.created_at || new Date().toISOString(),
+                    searchableText
+                };
+            });
+
+            if (countEl) countEl.innerText = sessionList.length;
+
+            if (keyword) {
+                sessionList = sessionList.filter(s => s.searchableText.includes(keyword));
+            }
+
+            if (sessionList.length === 0) {
+                listContainer.innerHTML = keyword
+                    ? `<div class="text-center py-8 px-3 text-xs text-slate-400"><i class="fa-solid fa-magnifying-glass text-lg mb-2 block opacity-40"></i>Không tìm thấy cuộc trò chuyện nào chứa "<strong>${escapeHtmlText(keyword)}</strong>".</div>`
+                    : `<div class="text-center py-8 px-3 text-xs text-slate-400"><i class="fa-regular fa-comments text-2xl mb-2 block opacity-40"></i>Chưa có lịch sử trò chuyện.<br>Hãy hỏi Trợ lý AI câu đầu tiên!</div>`;
                 return;
             }
 
-            const sessions = {};
-            cloudHistory.forEach(msg => {
-                const sid = msg.session_id;
-                if (!sessions[sid]) sessions[sid] = [];
-                sessions[sid].push(msg);
+            // Sắp xếp phiên mới nhất lên đầu
+            sessionList.sort((a, b) => new Date(b.lastTime) - new Date(a.lastTime));
+
+            // Gom nhóm theo thời gian (Hôm nay / Hôm qua / 7 ngày qua / Tháng...)
+            const groups = {};
+            const groupOrder = [];
+            sessionList.forEach(s => {
+                const label = getDateGroupLabel(s.lastTime);
+                if (!groups[label]) {
+                    groups[label] = [];
+                    groupOrder.push(label);
+                }
+                groups[label].push(s);
             });
 
-            const sortedSessions = Object.keys(sessions).sort((a, b) => {
-                const lastA = new Date(sessions[a].sort((x, y) => new Date(x.created_at) - new Date(y.created_at))[sessions[a].length - 1].created_at);
-                const lastB = new Date(sessions[b].sort((x, y) => new Date(x.created_at) - new Date(y.created_at))[sessions[b].length - 1].created_at);
-                return lastB - lastA;
-            });
-
-            listContainer.innerHTML = sortedSessions.map(sid => {
-                const msgs = sessions[sid].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-                const firstUserMsg = msgs.find(m => m.role === 'user');
-                let title = firstUserMsg ? firstUserMsg.content : 'Trò chuyện hệ thống...';
-                title = title.replace(/(<([^>]+)>)/gi, '').substring(0, 35) + (title.length > 35 ? '...' : '');
-                const safeTitle = title.replace(/'/g, "\\'");
+            listContainer.innerHTML = groupOrder.map(label => {
+                const itemsHtml = groups[label].map(s => {
+                    const isActive = currentAiSessionId === s.id;
+                    return `
+                        <div onclick="loadAiChatSession('${s.id}')" class="p-2.5 rounded-xl border transition cursor-pointer group flex items-start justify-between gap-2 ${isActive ? 'bg-purple-50 border-purple-400 shadow-sm' : 'bg-white border-slate-200/80 hover:border-purple-300 hover:bg-purple-50/40'}">
+                            <div class="flex-1 min-w-0">
+                                <div class="font-bold text-[12px] leading-snug truncate ${isActive ? 'text-purple-900' : 'text-slate-800'}">
+                                    ${escapeHtmlText(s.title)}
+                                </div>
+                                <div class="text-[10px] text-slate-500 truncate mt-0.5">
+                                    ${escapeHtmlText(s.preview)}
+                                </div>
+                                <div class="flex items-center space-x-2 text-[9px] text-slate-400 mt-1 font-medium">
+                                    <span><i class="fa-regular fa-clock mr-0.5"></i>${formatChatTimeShort(s.lastTime)}</span>
+                                    <span>•</span>
+                                    <span>${s.count} tin</span>
+                                </div>
+                            </div>
+                            <button type="button" onclick="deleteAiSession(event, '${s.id}')" class="w-8 h-8 flex-shrink-0 flex items-center justify-center text-slate-400 hover:text-rose-600 active:bg-rose-100 hover:bg-rose-50 rounded-lg transition opacity-100 lg:opacity-0 lg:group-hover:opacity-100" title="Xóa cuộc trò chuyện">
+                                <i class="fa-solid fa-trash-can text-xs"></i>
+                            </button>
+                        </div>
+                    `;
+                }).join('');
 
                 return `
-                    <div class="p-2.5 bg-white rounded-xl border shadow-sm text-xs flex justify-between items-center active:bg-purple-50 hover:bg-purple-50 transition cursor-pointer group ${currentAiSessionId === sid ? 'border-purple-400 bg-purple-50/70' : 'border-slate-200/80'}">
-                        <div class="flex-1 min-w-0 pr-2 py-0.5" onclick="loadAiChatSession('${sid}')">
-                            <div class="font-bold text-slate-700 flex items-center space-x-1.5 mb-0.5">
-                                <i class="fa-regular fa-comments text-indigo-500 flex-shrink-0"></i>
-                                <span class="truncate">${title}</span>
-                            </div>
-                            <div class="text-[10px] text-slate-400 pl-4">${msgs.length} tin nhắn</div>
-                        </div>
-                        <!-- Luôn hiển thị trên điện thoại (không cần hover) -->
-                        <button onclick="deleteAiSession('${sid}', '${safeTitle}')" class="w-9 h-9 flex-shrink-0 flex items-center justify-center text-slate-400 hover:text-rose-600 active:bg-rose-100 hover:bg-rose-50 rounded-xl transition opacity-100 lg:opacity-0 lg:group-hover:opacity-100" title="Xóa">
-                            <i class="fa-solid fa-trash-can text-xs"></i>
-                        </button>
+                    <div class="space-y-1.5">
+                        <div class="px-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">${label}</div>
+                        ${itemsHtml}
                     </div>
                 `;
             }).join('');
@@ -3371,33 +3530,48 @@
                 content: content,
                 created_at: new Date().toISOString()
             };
-            const tempId = crypto.randomUUID ? crypto.randomUUID() : 'uuid-' + Date.now();
+
+            const tempId = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'local-' + Date.now() + '-' + Math.random();
             db.chat_sessions = db.chat_sessions || [];
             db.chat_sessions.push({ id: tempId, ...newMsg });
             saveLocalState();
             renderAiHistoryList();
 
             if (supabaseClient) {
-                await supabaseClient.from('chat_sessions').insert([newMsg]);
+                const { error } = await supabaseClient.from('chat_sessions').insert([newMsg]);
+                if (error) {
+                    console.error('Lỗi lưu tin nhắn lên Supabase:', error);
+                    showToast('Lưu tạm trên máy (lỗi đồng bộ Cloud: ' + error.message + ')', 'error');
+                }
             }
         }
 
-        // Đã xóa hàm trùng lặp lỗi, xóa đúng bảng chat_sessions trên Supabase
-        function deleteAiSession(sessionId, firstQuestion) {
-            showConfirmModal('Xóa Cuộc Trò Chuyện', `Bạn có chắc muốn xóa cuộc trò chuyện:\n"${firstQuestion}"?`, async () => {
+        function deleteAiSession(event, sessionId) {
+            if (event) event.stopPropagation();
+
+            const sessionMsgs = (db.chat_sessions || []).filter(m => m.session_id === sessionId);
+            const firstUser = sessionMsgs.find(m => m.role === 'user') || sessionMsgs[0];
+            const previewTitle = firstUser ? firstUser.content.replace(/\s+/g, ' ').trim().substring(0, 45) : 'Cuộc trò chuyện này';
+
+            showConfirmModal('Xóa Cuộc Trò Chuyện', `Bạn có chắc muốn xóa vĩnh viễn:\n"${previewTitle}"?`, async () => {
                 db.chat_sessions = (db.chat_sessions || []).filter(msg => msg.session_id !== sessionId);
                 saveLocalState();
 
                 if (currentAiSessionId === sessionId) {
-                    startNewAiChat();
+                    startNewAiChat(false);
                 } else {
                     renderAiHistoryList();
                 }
 
-                showToast('Đã xóa cuộc trò chuyện!');
                 if (supabaseClient) {
-                    await supabaseClient.from('chat_sessions').delete().eq('session_id', sessionId);
+                    const { error } = await supabaseClient.from('chat_sessions').delete().eq('session_id', sessionId);
+                    if (error) {
+                        console.error('Lỗi xóa chat_sessions:', error);
+                        showToast('Lỗi xóa trên Cloud: ' + error.message, 'error');
+                        return;
+                    }
                 }
+                showToast('Đã xóa cuộc trò chuyện!');
             });
         }
 
@@ -3544,24 +3718,24 @@
         // Vẽ bong bóng chat lên giao diện
         function appendMessageToChat(role, htmlContent) {
             const chatWindow = document.getElementById('aiChatWindow');
-            const msgId = 'msg-' + Date.now();
+            const msgId = 'msg-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
             const isUser = role === 'user';
-            
-            const userAvatar = '<div class="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-slate-500 flex-shrink-0 border border-slate-300 shadow-sm"><i class="fa-solid fa-user text-xs"></i></div>';
-            const aiAvatar = '<div class="w-8 h-8 rounded-full bg-gradient-to-br from-purple-600 to-indigo-600 flex items-center justify-center text-white flex-shrink-0 shadow-md border border-purple-400/50"><i class="fa-solid fa-robot text-xs"></i></div>';
-            
-            const userBubble = `bg-indigo-600 text-white rounded-2xl rounded-tr-sm p-3.5 shadow-md text-sm whitespace-pre-wrap`;
-            const aiBubble = `bg-white border border-purple-100 text-slate-700 rounded-2xl rounded-tl-sm p-4 shadow-sm text-sm ai-markdown`;
+
+            const userAvatar = '<div class="hidden sm:flex w-8 h-8 rounded-full bg-slate-200 items-center justify-center text-slate-500 flex-shrink-0 border border-slate-300 shadow-sm"><i class="fa-solid fa-user text-xs"></i></div>';
+            const aiAvatar = '<div class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-br from-purple-600 to-indigo-600 flex items-center justify-center text-white flex-shrink-0 shadow-sm mt-0.5"><i class="fa-solid fa-robot text-[11px] sm:text-xs"></i></div>';
+
+            const userBubble = 'bg-indigo-600 text-white rounded-2xl rounded-tr-sm px-3.5 py-2.5 sm:p-3.5 shadow-sm text-[13px] sm:text-sm whitespace-pre-wrap break-words text-left';
+            const aiBubble = 'bg-white border border-purple-100 text-slate-700 rounded-2xl rounded-tl-sm px-3.5 py-3 sm:p-4 shadow-sm text-[13px] sm:text-sm ai-markdown min-w-0';
+
+            const content = isUser ? escapeHtmlText(String(htmlContent).trim()) : htmlContent;
 
             const messageHtml = `
-                <div id="${msgId}" class="flex gap-3 max-w-[95%] sm:max-w-[85%] ${isUser ? 'ml-auto flex-row-reverse' : ''}">
+                <div id="${msgId}" class="flex gap-2 sm:gap-3 ${isUser ? 'w-fit max-w-[85%] sm:max-w-[75%] ml-auto flex-row-reverse items-end' : 'max-w-full sm:max-w-[85%] items-start'}">
                     ${isUser ? userAvatar : aiAvatar}
-                    <div class="${isUser ? userBubble : aiBubble}">
-                        ${htmlContent}
-                    </div>
+                    <div class="${isUser ? userBubble : aiBubble}">${content}</div>
                 </div>
             `;
-            
+
             chatWindow.insertAdjacentHTML('beforeend', messageHtml);
             chatWindow.scrollTop = chatWindow.scrollHeight;
             return msgId;
