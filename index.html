@@ -95,6 +95,8 @@
         <span>Hệ thống tự động nhận diện vai trò (Chủ trại / Nhân viên / Khách) dựa theo Email Google của bạn.</span>
     </div>
 </div>
+        </div>
+    </div>
 
     <!-- MÀN HÌNH CHÍNH DASHBOARD -->
     <div id="mainView" class="hidden flex-col min-h-screen">
@@ -1313,26 +1315,178 @@
 
         let isAuthProcessing = false;
 
-        window.onload = async function {
-            e.preventDefault();
-            const email = document.getElementById('loginUsernameInput').value.trim(); 
-            const pwd = document.getElementById('loginPasswordInput').value;
-            const btn = document.getElementById('btnLoginSubmit');
-            const originalBtnHTML = btn.innerHTML;
-            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+        window.onload = async function() {
+            loadLocalState();
+            populateWeatherDropdown();
 
-            if(!supabaseClient) return showToast('Lỗi cấu hình Supabase Client!', 'error');
+            // Báo lỗi ngay nếu Google/Supabase trả về lỗi trên thanh URL
+            const urlParams = new URLSearchParams(window.location.search);
+            const hashParams = new URLSearchParams(window.location.hash.replace('#', ''));
+            const authError = urlParams.get('error_description') || hashParams.get('error_description');
+            if (authError) {
+                showToast('Lỗi đăng nhập Google: ' + decodeURIComponent(authError), 'error');
+            }
 
-            const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password: pwd });
+            initAuthListener();
+
+            if (supabaseClient) {
+                setInterval(() => {
+                    if (db.currentUser) {
+                        syncAllFromCloud();
+                    }
+                }, 30000);
+            }
+        };
+
+        // ĐỒNG BỘ TOÀN BỘ DỮ LIỆU TỪ SUPABASE CLOUD
+        async function syncAllFromCloud() {
+            try {
+                const tables = ['batches', 'categories', 'locations', 'inventory', 'users', 'cameras', 'logs', 'harvests', 'tasks', 'ledger', 'chat_sessions'];
+                for (const table of tables) {
+                    let query = supabaseClient.from(table).select('*');
+                    if (['logs', 'harvests', 'tasks', 'ledger', 'chat_sessions'].includes(table)) {
+                        query = query.limit(200);
+                    }
+                    const { data, error } = await query;
+                    if (!error && data) {
+                        db[table] = data;
+                    }
+                }
+                saveLocalState();
+                renderAllViews();
+            } catch (e) { console.error("Lỗi đồng bộ Supabase:", e); }
+        }
+
+        function loadLocalState() {
+            const s = localStorage.getItem('ongducfarm_state');
+            if (s) {
+                try {
+                    const p = JSON.parse(s);
+                    Object.keys(db).forEach(k => { if (p[k] !== undefined) db[k] = p[k]; });
+                } catch (e) {}
+            }
+        }
+        function saveLocalState() { localStorage.setItem('ongducfarm_state', JSON.stringify(db)); }
+
+        // LẮNG NGHE TRẠNG THÁI ĐĂNG NHẬP OAUTH TỪ SUPABASE
+        function initAuthListener() {
+            if (!supabaseClient) return showLoginView();
+
+            supabaseClient.auth.onAuthStateChange(async (event, session) => {
+                if (event === 'SIGNED_OUT' || !session || !session.user) {
+                    db.currentUser = null;
+                    showLoginView();
+                    return;
+                }
+
+                if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED') {
+                    // Làm sạch token/code trên thanh địa chỉ sau khi Google chuyển hướng về
+                    if (window.location.hash.includes('access_token') || window.location.search.includes('code=')) {
+                        window.history.replaceState(null, '', window.location.pathname);
+                    }
+
+                    const userEmail = session.user.email;
+                    if (db.currentUser && db.currentUser.email.toLowerCase() === userEmail.toLowerCase()) {
+                        return;
+                    }
+                    if (isAuthProcessing) return;
+                    isAuthProcessing = true;
+
+                    try {
+                        await fetchUserProfile(userEmail);
+                    } finally {
+                        isAuthProcessing = false;
+                    }
+                }
+            });
+        }
+
+        // XỬ LÝ BẤM NÚT ĐĂNG NHẬP BẰNG GOOGLE
+        async function handleOAuthLogin(provider = 'google') {
+            if (!supabaseClient) return showToast('Lỗi cấu hình Supabase Client!', 'error');
+
+            if (window.location.protocol === 'file:') {
+                return showToast('Google OAuth không chạy được trên file://. Hãy chạy qua Localhost hoặc Web HTTPS!', 'error');
+            }
+
+            const btn = document.getElementById('btnGoogleLogin');
+            const originalHTML = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin text-emerald-600"></i> <span>Đang kết nối Google...</span>';
+
+            const redirectUrl = window.location.origin + window.location.pathname;
+
+            const { error } = await supabaseClient.auth.signInWithOAuth({
+                provider: provider,
+                options: {
+                    redirectTo: redirectUrl,
+                    queryParams: {
+                        prompt: 'select_account'
+                    }
+                }
+            });
+
             if (error) {
-                showToast('Tài khoản hoặc mật khẩu không đúng!', 'error');
-                btn.innerHTML = originalBtnHTML;
+                showToast('Lỗi đăng nhập OAuth: ' + error.message, 'error');
+                btn.disabled = false;
+                btn.innerHTML = originalHTML;
+            }
+        }
+
+        // KIỂM TRA EMAIL TRONG BẢNG USERS
+        async function fetchUserProfile(email) {
+            const cleanEmail = (email || '').trim().toLowerCase();
+            const { data: profile, error } = await supabaseClient
+                .from('users')
+                .select('*')
+                .ilike('email', cleanEmail)
+                .maybeSingle();
+
+            if (error) {
+                console.error('Lỗi đọc bảng users:', error);
+                showToast('Không đọc được quyền từ DB (Kiểm tra lại RLS bảng users)!', 'error');
+                await supabaseClient.auth.signOut();
+                showLoginView();
                 return;
             }
 
-            // Lấy thông vị Role từ bảng Users sau khi Auth thành công
-            await fetchUserProfile(email);
-            btn.innerHTML = originalBtnHTML;
+            if (profile) {
+                await loginSuccess(profile);
+            } else {
+                showToast(`Email "${cleanEmail}" chưa được cấp quyền vào Ông Đức Farm!`, 'error');
+                await supabaseClient.auth.signOut();
+                showLoginView();
+            }
+        }
+
+        function showLoginView() {
+            document.getElementById('loginView').classList.remove('hidden');
+            document.getElementById('mainView').classList.add('hidden');
+            document.getElementById('mainView').classList.remove('flex');
+            const btn = document.getElementById('btnGoogleLogin');
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google" class="w-5 h-5"><span>Đăng Nhập Bằng Google</span>';
+            }
+        }
+
+        function handleLogout() {
+            const mobMenu = document.getElementById('mobileMenu');
+            if (mobMenu && !mobMenu.classList.contains('hidden')) toggleMobileMenu();
+            openModal('logoutConfirmModal');
+        }
+
+        async function confirmLogout() {
+            const btn = document.querySelector('#logoutConfirmModal button:last-child');
+            if (btn) btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+            if (supabaseClient) {
+                await supabaseClient.auth.signOut();
+            }
+            if (btn) btn.innerText = 'Đăng Xuất';
+            db.currentUser = null;
+            closeModal('logoutConfirmModal');
+            showLoginView();
+            showToast('Đã đăng xuất thành công!', 'info');
         }
 
         async function loginSuccess(u) {
