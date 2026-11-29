@@ -428,15 +428,25 @@
             </section>
 
             <!-- VIEW: NHẬT KÝ ĐỒNG BỘ ẢNH THỰC ĐỊA -->
+            <!-- VIEW: NHẬT KÝ ĐỒNG BỘ ẢNH THỰC ĐỊA -->
             <section id="view-logs" class="content-view hidden space-y-6">
                 <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                     <div>
-                        <h2 class="text-base font-bold text-slate-800 flex items-center space-x-2"><i class="fa-solid fa-book-open text-purple-600"></i><span>Nhật Ký Thực Địa & Chụp Ảnh</span></h2>
-                        <p class="text-xs text-slate-500 mt-1">Ghi nhận thông số đo đạc, chụp ảnh từ Camera điện thoại / Webcam</p>
+                        <h2 class="text-base font-bold text-slate-800 flex items-center space-x-2">
+                            <i class="fa-solid fa-book-open text-purple-600"></i>
+                            <span>Nhật Ký Thực Địa & Chụp Ảnh</span>
+                            <span class="px-2 py-0.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-full text-[10px] font-bold">Tự xóa sau 30 ngày</span>
+                        </h2>
+                        <p class="text-xs text-slate-500 mt-1">Ghi nhận thông số đo đạc, chụp ảnh từ Camera điện thoại / Webcam (tự động dọn bản ghi từ ngày thứ 30)</p>
                     </div>
-                    <button onclick="openAddLogModal()" class="viewer-hide px-4 py-2.5 bg-purple-700 hover:bg-purple-600 text-white font-bold rounded-xl text-xs transition shadow-sm flex items-center space-x-1.5">
-                        <i class="fa-solid fa-camera"></i><span>+ Ghi Nhật Ký</span>
-                    </button>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button onclick="autoCleanupOldLogs(true)" class="owner-only px-3.5 py-2.5 bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 border border-slate-200 font-bold rounded-xl text-xs transition flex items-center space-x-1.5" title="Kiểm tra và xóa ngay các nhật ký từ 30 ngày trở lên">
+                            <i class="fa-solid fa-broom"></i><span>Dọn Nhật Ký Cũ</span>
+                        </button>
+                        <button onclick="openAddLogModal()" class="viewer-hide px-4 py-2.5 bg-purple-700 hover:bg-purple-600 text-white font-bold rounded-xl text-xs transition shadow-sm flex items-center space-x-1.5">
+                            <i class="fa-solid fa-camera"></i><span>+ Ghi Nhật Ký</span>
+                        </button>
+                    </div>
                 </div>
                 <div id="logsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
             </section>
@@ -1659,6 +1669,8 @@
             
             // Kéo dữ liệu sau khi Auth thành công
             await syncAllFromCloud();
+            // Tự động dọn nhật ký thực địa đã đủ 30 ngày
+            await autoCleanupOldLogs(false);
         }
 
         function switchRole(r) {
@@ -2284,9 +2296,19 @@
                             </div>
                         </div>`;
                 }
+                const daysLeft = LOG_RETENTION_DAYS - getLogAgeDays(l.log_date);
+                const expiryBadge = daysLeft <= 5
+                    ? `<span class="px-1.5 py-0.5 bg-rose-50 text-rose-600 border border-rose-200 rounded text-[9px] font-bold">Xóa sau ${Math.max(daysLeft, 0)} ngày</span>`
+                    : '';
                 return `
                     <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2 text-xs">
-                        <div class="flex items-center justify-between border-b border-slate-100 pb-2"><span class="font-bold text-purple-900">${l.action_type}</span><span class="text-[10px] text-slate-400">${formatDateStandard(l.log_date)}</span></div>
+                        <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                            <span class="font-bold text-purple-900">${l.action_type}</span>
+                            <div class="flex items-center space-x-1.5">
+                                ${expiryBadge}
+                                <span class="text-[10px] text-slate-400">${formatDateStandard(l.log_date)}</span>
+                            </div>
+                        </div>
                         <p class="text-slate-700 font-medium whitespace-pre-wrap">${l.description}</p>${imgHTML}
                         <div class="flex items-center justify-between text-[10px] text-slate-400 pt-2 border-t border-slate-100 mt-2">
                             <span>Bởi: <strong>${l.created_by}</strong></span>
@@ -2310,7 +2332,116 @@
             if(chk) { p.classList.remove('hidden'); document.getElementById('logInventorySelect').innerHTML = db.inventory.map(i => `<option value="${i.id}">${i.name} (Kho: ${i.quantity} ${i.unit||''})</option>`).join(''); } else { p.classList.add('hidden'); }
         }
 
-        async function compressImage(file) {
+        // Lấy tọa độ GPS nhanh (tối đa 2.5 giây, nếu từ chối hoặc mất sóng vẫn lưu ảnh bình thường)
+        function getCurrentGPSCoords(timeoutMs = 2500) {
+            return new Promise(resolve => {
+                if (!navigator.geolocation) return resolve('');
+                let done = false;
+                const finish = (val) => { if (!done) { done = true; resolve(val); } };
+                const timer = setTimeout(() => finish(''), timeoutMs);
+
+                navigator.geolocation.getCurrentPosition(
+                    pos => {
+                        clearTimeout(timer);
+                        const lat = pos.coords.latitude;
+                        const lon = pos.coords.longitude;
+                        const latDir = lat >= 0 ? 'N' : 'S';
+                        const lonDir = lon >= 0 ? 'E' : 'W';
+                        finish(`${Math.abs(lat).toFixed(5)}°${latDir}, ${Math.abs(lon).toFixed(5)}°${lonDir}`);
+                    },
+                    () => { clearTimeout(timer); finish(''); },
+                    { enableHighAccuracy: true, timeout: timeoutMs, maximumAge: 60000 }
+                );
+            });
+        }
+
+        // Tải logo an toàn CORS để không làm lỗi xuất ảnh Canvas
+        function loadCorsSafeLogo(url) {
+            return new Promise(resolve => {
+                const img = new Image();
+                img.crossOrigin = 'anonymous';
+                const timer = setTimeout(() => resolve(null), 2000);
+                img.onload = () => {
+                    clearTimeout(timer);
+                    try {
+                        const testCvs = document.createElement('canvas');
+                        testCvs.width = 4; testCvs.height = 4;
+                        testCvs.getContext('2d').drawImage(img, 0, 0, 4, 4);
+                        testCvs.toDataURL();
+                        resolve(img);
+                    } catch (e) {
+                        resolve(null);
+                    }
+                };
+                img.onerror = () => { clearTimeout(timer); resolve(null); };
+                img.src = url;
+            });
+        }
+
+        function drawRoundedRect(ctx, x, y, w, h, r) {
+            const radius = Math.min(r, w / 2, h / 2);
+            ctx.beginPath();
+            ctx.moveTo(x + radius, y);
+            ctx.arcTo(x + w, y, x + w, y + h, radius);
+            ctx.arcTo(x + w, y + h, x, y + h, radius);
+            ctx.arcTo(x, y + h, x, y, radius);
+            ctx.arcTo(x, y, x + w, y, radius);
+            ctx.closePath();
+        }
+
+        function truncateCanvasText(ctx, text, maxWidth) {
+            if (!text) return '';
+            if (ctx.measureText(text).width <= maxWidth) return text;
+            let trimmed = text;
+            while (trimmed.length > 0 && ctx.measureText(trimmed + '...').width > maxWidth) {
+                trimmed = trimmed.slice(0, -1);
+            }
+            return trimmed + '...';
+        }
+
+        function drawMapPinIcon(ctx, cx, cy, size) {
+            ctx.save();
+            ctx.fillStyle = '#34d399';
+            ctx.beginPath();
+            ctx.arc(cx, cy - size * 0.18, size * 0.36, Math.PI, 0, false);
+            ctx.lineTo(cx, cy + size * 0.5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#022c22';
+            ctx.beginPath();
+            ctx.arc(cx, cy - size * 0.18, size * 0.14, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function parseStampTimeParts(logDateStr) {
+            const weekdays = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+            let d = getVNTime();
+            if (logDateStr && logDateStr.includes('T')) {
+                const [datePart, timePart] = logDateStr.split('T');
+                const [y, m, day] = datePart.split('-').map(Number);
+                const [hh, mm] = timePart.split(':').map(Number);
+                if (!isNaN(y) && !isNaN(m) && !isNaN(day)) {
+                    d = new Date(y, m - 1, day, hh || 0, mm || 0);
+                }
+            }
+            const hh = String(d.getHours()).padStart(2, '0');
+            const mm = String(d.getMinutes()).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
+            const mo = String(d.getMonth() + 1).padStart(2, '0');
+            const yyyy = d.getFullYear();
+            return {
+                timeStr: `${hh}:${mm}`,
+                weekdayStr: weekdays[d.getDay()],
+                dateStr: `${dd}/${mo}/${yyyy}`
+            };
+        }
+
+        // NÉN ẢNH & IN ĐÓNG DẤU NGÀY GIỜ + VỊ TRÍ CHUẨN APP THỰC ĐỊA
+        async function compressAndWatermarkImage(file, meta = {}) {
+            const logoUrl = 'https://ujqkqopzztpmmahhncfv.supabase.co/storage/v1/object/public/Public/logo.png';
+            const logoImg = await loadCorsSafeLogo(logoUrl);
+
             return new Promise((resolve, reject) => {
                 const reader = new FileReader();
                 reader.readAsDataURL(file);
@@ -2320,14 +2451,174 @@
                     img.onload = () => {
                         const canvas = document.createElement('canvas');
                         let width = img.width, height = img.height;
-                        const max_size = 800;
-                        if (width > height && width > max_size) { height *= max_size / width; width = max_size; } 
-                        else if (height > max_size) { width *= max_size / height; height = max_size; }
-                        canvas.width = width; canvas.height = height;
+                        const max_size = 1280;
+                        if (width > height && width > max_size) {
+                            height = Math.round(height * (max_size / width));
+                            width = max_size;
+                        } else if (height > max_size) {
+                            width = Math.round(width * (max_size / height));
+                            height = max_size;
+                        }
+
+                        canvas.width = width;
+                        canvas.height = height;
                         const ctx = canvas.getContext('2d');
                         ctx.drawImage(img, 0, 0, width, height);
-                        resolve(canvas.toDataURL('image/jpeg', 0.6));
+
+                        // Tỷ lệ co giãn thông minh theo chiều rộng ảnh (chuẩn cả ảnh dọc & ảnh ngang)
+                        const scale = Math.max(0.72, Math.min(1.15, width / 960));
+                        const pad = Math.round(28 * scale);
+                        const fontStack = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+
+                        const timeFont = Math.round(56 * scale);
+                        const dayFont = Math.round(18 * scale);
+                        const dateFont = Math.round(22 * scale);
+                        const locFont = Math.round(23 * scale);
+                        const subFont = Math.round(17 * scale);
+
+                        const { timeStr, weekdayStr, dateStr } = parseStampTimeParts(meta.logDate);
+                        const locationText = meta.locationLine || 'Ông Đức Farm';
+                        const subParts = [meta.actionType, meta.staffName ? `NV: ${meta.staffName}` : '', meta.gpsText].filter(Boolean);
+                        const subText = subParts.join('  •  ');
+
+                        // 1. VẼ LỚP NỀN MỜ GRADIENT CẠNH DƯỚI (ĐẢM BẢO CHỮ LUÔN RÕ NÉT)
+                        const blockH = Math.round(timeFont + locFont * 1.45 + (subText ? subFont * 1.45 : 0) + 12 * scale);
+                        const scrimH = Math.min(height * 0.45, blockH + pad * 3.2);
+                        const grad = ctx.createLinearGradient(0, height - scrimH, 0, height);
+                        grad.addColorStop(0, 'rgba(2, 6, 23, 0)');
+                        grad.addColorStop(0.38, 'rgba(2, 6, 23, 0.52)');
+                        grad.addColorStop(1, 'rgba(2, 6, 23, 0.90)');
+                        ctx.fillStyle = grad;
+                        ctx.fillRect(0, height - scrimH, width, scrimH);
+
+                        // 2. VẼ TEM THƯƠNG HIỆU KÍNH MỜ Ở GÓC TRÊN BÊN PHẢI
+                        const badgeTitleFont = Math.round(16 * scale);
+                        const badgeSubFont = Math.round(11 * scale);
+                        const logoSize = Math.round(32 * scale);
+                        const badgePadX = Math.round(12 * scale);
+                        const badgePadY = Math.round(8 * scale);
+
+                        ctx.font = `800 ${badgeTitleFont}px ${fontStack}`;
+                        const brandTitleW = ctx.measureText('ÔNG ĐỨC FARM').width;
+                        ctx.font = `700 ${badgeSubFont}px ${fontStack}`;
+                        const brandSubW = ctx.measureText('✓ XÁC THỰC THỰC ĐỊA').width;
+
+                        const badgeTextW = Math.max(brandTitleW, brandSubW);
+                        const pillW = badgePadX * 2 + logoSize + Math.round(10 * scale) + badgeTextW;
+                        const pillH = logoSize + badgePadY * 2;
+                        const pillX = width - pad - pillW;
+                        const pillY = pad;
+
+                        ctx.save();
+                        drawRoundedRect(ctx, pillX, pillY, pillW, pillH, pillH / 2);
+                        ctx.fillStyle = 'rgba(2, 44, 34, 0.76)';
+                        ctx.fill();
+                        ctx.lineWidth = Math.max(1, 1.5 * scale);
+                        ctx.strokeStyle = 'rgba(52, 211, 153, 0.55)';
+                        ctx.stroke();
+
+                        // Vẽ logo tròn bên trong tem
+                        const logoCx = pillX + badgePadX + logoSize / 2;
+                        const logoCy = pillY + pillH / 2;
+                        ctx.beginPath();
+                        ctx.arc(logoCx, logoCy, logoSize / 2, 0, Math.PI * 2);
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fill();
+                        if (logoImg) {
+                            ctx.save();
+                            ctx.beginPath();
+                            ctx.arc(logoCx, logoCy, logoSize / 2 - 1, 0, Math.PI * 2);
+                            ctx.clip();
+                            ctx.drawImage(logoImg, logoCx - logoSize / 2, logoCy - logoSize / 2, logoSize, logoSize);
+                            ctx.restore();
+                        } else {
+                            ctx.fillStyle = '#059669';
+                            ctx.font = `900 ${Math.round(14 * scale)}px ${fontStack}`;
+                            ctx.textAlign = 'center';
+                            ctx.textBaseline = 'middle';
+                            ctx.fillText('✓', logoCx, logoCy + 1);
+                        }
+
+                        // Chữ trong tem thương hiệu
+                        const badgeTextX = pillX + badgePadX + logoSize + Math.round(9 * scale);
+                        ctx.textAlign = 'left';
+                        ctx.textBaseline = 'top';
+                        ctx.fillStyle = '#ffffff';
+                        ctx.font = `800 ${badgeTitleFont}px ${fontStack}`;
+                        ctx.fillText('ÔNG ĐỨC FARM', badgeTextX, pillY + badgePadY + Math.round(1 * scale));
+
+                        ctx.fillStyle = '#34d399';
+                        ctx.font = `700 ${badgeSubFont}px ${fontStack}`;
+                        ctx.fillText('✓ XÁC THỰC THỰC ĐỊA', badgeTextX, pillY + badgePadY + badgeTitleFont + Math.round(3 * scale));
+                        ctx.restore();
+
+                        // 3. VẼ KHỐI NGÀY GIỜ & VỊ TRÍ (TIMEMARK STYLE) Ở GÓC DƯỚI TRÁI
+                        const barW = Math.max(4, Math.round(6 * scale));
+                        const barX = pad;
+                        const barY = height - pad - blockH;
+                        const textX = barX + barW + Math.round(16 * scale);
+                        const maxTextW = width - textX - pad;
+
+                        // Thanh dọc màu xanh ngọc nổi bật
+                        const barGrad = ctx.createLinearGradient(barX, barY, barX, barY + blockH);
+                        barGrad.addColorStop(0, '#34d399');
+                        barGrad.addColorStop(1, '#059669');
+                        drawRoundedRect(ctx, barX, barY, barW, blockH, barW / 2);
+                        ctx.fillStyle = barGrad;
+                        ctx.fill();
+
+                        // Bóng đổ chữ nhẹ giúp đọc rõ mọi góc sáng/tối
+                        ctx.save();
+                        ctx.textAlign = 'left';
+                        ctx.textBaseline = 'top';
+                        ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+                        ctx.shadowBlur = Math.round(6 * scale);
+                        ctx.shadowOffsetY = Math.round(2 * scale);
+
+                        // Dòng 1: Đồng hồ lớn + Thứ & Ngày
+                        const y1 = barY - Math.round(4 * scale);
+                        ctx.fillStyle = '#ffffff';
+                        ctx.font = `800 ${timeFont}px ${fontStack}`;
+                        ctx.fillText(timeStr, textX, y1);
+                        const timeW = ctx.measureText(timeStr).width;
+
+                        // Vạch ngăn cách mảnh
+                        const divX = textX + timeW + Math.round(14 * scale);
+                        const divH = Math.round(timeFont * 0.72);
+                        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+                        ctx.fillRect(divX, barY + Math.round(7 * scale), Math.max(1.5, 2 * scale), divH);
+
+                        const dateX = divX + Math.round(14 * scale);
+                        ctx.fillStyle = '#6ee7b7';
+                        ctx.font = `700 ${dayFont}px ${fontStack}`;
+                        ctx.fillText(weekdayStr.toUpperCase(), dateX, barY + Math.round(4 * scale));
+
+                        ctx.fillStyle = '#f8fafc';
+                        ctx.font = `700 ${dateFont}px ${fontStack}`;
+                        ctx.fillText(dateStr, dateX, barY + dayFont + Math.round(9 * scale));
+
+                        // Dòng 2: Icon định vị + Tên Thửa đất / Khu vực / Lô
+                        const y2 = barY + timeFont + Math.round(10 * scale);
+                        const pinSize = Math.round(20 * scale);
+                        drawMapPinIcon(ctx, textX + pinSize * 0.4, y2 + locFont * 0.5, pinSize);
+
+                        const locTextX = textX + Math.round(pinSize * 1.15);
+                        ctx.fillStyle = '#ffffff';
+                        ctx.font = `700 ${locFont}px ${fontStack}`;
+                        ctx.fillText(truncateCanvasText(ctx, locationText, maxTextW - (locTextX - textX)), locTextX, y2);
+
+                        // Dòng 3: Hoạt động + Nhân viên + Tọa độ GPS
+                        if (subText) {
+                            const y3 = y2 + Math.round(locFont * 1.42);
+                            ctx.fillStyle = '#cbd5e1';
+                            ctx.font = `500 ${subFont}px ${fontStack}`;
+                            ctx.fillText(truncateCanvasText(ctx, subText, maxTextW), textX, y3);
+                        }
+                        ctx.restore();
+
+                        resolve(canvas.toDataURL('image/jpeg', 0.82));
                     };
+                    img.onerror = error => reject(error);
                 };
                 reader.onerror = error => reject(error);
             });
@@ -2370,10 +2661,26 @@
             const fileInput = document.getElementById('logImageInput'); let imgUrls = [];
             if(fileInput && fileInput.files[0]) { 
                 try{ 
-                    showToast('Đang nén và tải ảnh lên Cloud...', 'info');
-                    
-                    // Sử dụng compressImage để nén ảnh trước khi lấy base64 (giảm từ 3-4MB xuống ~100KB)
-                    const compressedBase64 = await compressImage(fileInput.files[0]);
+                    showToast('Đang đóng dấu ngày giờ, vị trí & tải ảnh lên Drive...', 'info');
+
+                    // Lấy thông tin vị trí thửa đất, mã lô, hoạt động và tọa độ GPS
+                    const batchObj = db.batches.find(b => b.id === bId);
+                    const locObj = db.locations.find(l => l.id === batchObj?.location_id);
+                    const catObj = db.categories.find(c => c.id === batchObj?.category_id);
+                    const locParts = [
+                        locObj?.name || 'Ông Đức Farm',
+                        batchObj?.code ? `Lô ${batchObj.code}` : '',
+                        catObj?.name || ''
+                    ].filter(Boolean);
+                    const gpsText = await getCurrentGPSCoords(2500);
+
+                    const compressedBase64 = await compressAndWatermarkImage(fileInput.files[0], {
+                        logDate: document.getElementById('logDateInput').value,
+                        locationLine: locParts.join(' • '),
+                        actionType: document.getElementById('logActionSelect').value,
+                        staffName: db.currentUser?.name || 'Admin',
+                        gpsText: gpsText
+                    });
                     const base64Data = compressedBase64.split(',')[1];
                     const mimeType = "image/jpeg";
                     
@@ -2453,18 +2760,92 @@
             closeModal('logModal'); renderLogs(); renderDashboard(); renderInventory(); renderCrops(); renderLivestock(); renderAquaculture(); showToast('Đã lưu nhật ký!');
         }
 
-        function deleteLog(id) { 
-            showConfirmModal('Xóa Nhật Ký', 'Bạn chắc chắn muốn xóa bản ghi này?', async ()=>{ 
-                db.logs=db.logs.filter(x=>x.id!==id); 
-                saveLocalState(); 
-                renderLogs(); 
-                renderDashboard(); 
-                showToast('Đã xóa!'); 
+        // ==========================================
+        // TỰ ĐỘNG XÓA NHẬT KÝ THỰC ĐỊA TỪ NGÀY THỨ 30
+        // ==========================================
+        const LOG_RETENTION_DAYS = 30; // Số ngày giữ nhật ký (xóa từ ngày thứ 30 trở đi)
+
+        // Quy đổi chuỗi ngày nhật ký về mốc thời gian chuẩn Việt Nam (UTC+7)
+        function parseLogDateToVNMs(dStr) {
+            if (!dStr) return null;
+            // Dạng YYYY-MM-DDTHH:mm (không có múi giờ) hoặc YYYY-MM-DD
+            const localMatch = String(dStr).match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+            if (localMatch) {
+                const [, y, m, d, hh = '0', mm = '0', ss = '0'] = localMatch;
+                return new Date(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), Number(ss)).getTime();
+            }
+            // Dạng ISO chuẩn có Z hoặc múi giờ
+            const parsed = new Date(dStr);
+            if (isNaN(parsed.getTime())) return null;
+            return parsed.getTime() + (parsed.getTimezoneOffset() * 60000) + (3600000 * 7);
+        }
+
+        // Tính số ngày tuổi của một bản ghi nhật ký
+        function getLogAgeDays(logDateStr) {
+            const logMs = parseLogDateToVNMs(logDateStr);
+            if (logMs === null) return 0;
+            return Math.floor((getVNTime().getTime() - logMs) / 86400000);
+        }
+
+        async function autoCleanupOldLogs(showIfNone = false) {
+            // Chỉ Chủ trang trại mới thực thi lệnh xóa Cloud để đảm bảo quyền & tránh xóa chồng chéo
+            if (db.currentRole !== 'owner') {
+                if (showIfNone) showToast('Chỉ Chủ trang trại mới có quyền dọn nhật ký cũ!', 'error');
+                return;
+            }
+
+            try {
+                let logsToCheck = db.logs || [];
+
+                // Lấy toàn bộ id + log_date trên Cloud để quét sạch kể cả khi vượt quá giới hạn 200 dòng hiển thị
                 if (supabaseClient) {
-                     const { error } = await supabaseClient.from('logs').delete().eq('id', id);
-                     if (error) console.error("Lỗi Supabase Delete Log:", error);
+                    const { data, error } = await supabaseClient
+                        .from('logs')
+                        .select('id, log_date, action_type');
+                    if (!error && Array.isArray(data)) {
+                        logsToCheck = data;
+                    }
                 }
-            }); 
+
+                // Lọc các bản ghi Nhật Ký Thực Địa có tuổi >= 30 ngày
+                const expiredIds = logsToCheck
+                    .filter(l => {
+                        if (!l || l.action_type === 'AI_CHAT_HISTORY') return false;
+                        // Nếu muốn GIỮ LẠI nhật ký "Thu Hoạch" cho mã QR, bỏ dấu // ở dòng dưới:
+                        // if (l.action_type === 'Thu Hoạch' || l.action_type === 'Thu hoạch') return false;
+                        return getLogAgeDays(l.log_date) >= LOG_RETENTION_DAYS;
+                    })
+                    .map(l => l.id);
+
+                if (expiredIds.length === 0) {
+                    if (showIfNone) showToast(`Không có nhật ký nào quá ${LOG_RETENTION_DAYS} ngày!`, 'info');
+                    return;
+                }
+
+                // Xóa trên Supabase theo từng đợt 50 bản ghi để tránh quá tải URL
+                if (supabaseClient) {
+                    for (let i = 0; i < expiredIds.length; i += 50) {
+                        const chunk = expiredIds.slice(i, i + 50);
+                        const { error } = await supabaseClient.from('logs').delete().in('id', chunk);
+                        if (error) {
+                            console.error('Lỗi tự động xóa logs trên Supabase:', error);
+                            if (showIfNone) showToast('Lỗi xóa Cloud: ' + error.message, 'error');
+                            return;
+                        }
+                    }
+                }
+
+                // Cập nhật lại bộ nhớ local & giao diện
+                const expiredSet = new Set(expiredIds);
+                db.logs = (db.logs || []).filter(l => !expiredSet.has(l.id));
+                saveLocalState();
+                renderLogs();
+                renderDashboard();
+
+                showToast(`Đã tự động xóa ${expiredIds.length} nhật ký thực địa quá ${LOG_RETENTION_DAYS} ngày!`, 'info');
+            } catch (err) {
+                console.error('Lỗi autoCleanupOldLogs:', err);
+            }
         }
 
         function setCameraGrid(cols) {
