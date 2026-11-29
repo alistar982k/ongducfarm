@@ -77,35 +77,24 @@
                 </div>
                 <p class="text-emerald-300 text-[10px] sm:text-xs font-semibold mt-1">Nông Trại 3 Đời - Tôi Là Đời Thứ Nhất</p>
             </div>
-            <form onsubmit="handleLoginSubmit(event)" class="p-6 sm:p-8 space-y-4 sm:space-y-5 bg-white">
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Tài Khoản (Email) <span class="text-rose-500">*</span></label>
-                    <div class="relative">
-                        <i class="fa-solid fa-envelope absolute left-4 top-3.5 text-slate-400 text-sm"></i>
-                        <input type="email" id="loginUsernameInput" required autocapitalize="off" autocorrect="off" placeholder="Nhập email nhân viên" class="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition">
-                    </div>
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Mật Khẩu <span class="text-rose-500">*</span></label>
-                    <div class="relative">
-                        <i class="fa-solid fa-lock absolute left-4 top-3.5 text-slate-400 text-sm"></i>
-                        <input type="password" id="loginPasswordInput" required placeholder="••••••••" class="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 transition">
-                    </div>
-                </div>
-                <div class="flex items-center justify-between text-xs">
-                    <label class="flex items-center space-x-2 cursor-pointer">
-                        <input type="checkbox" id="rememberMeCheckbox" checked class="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500">
-                        <span class="text-slate-600 font-medium">Lưu đăng nhập</span>
-                    </label>
-                    <button type="button" onclick="openForgotPasswordModal()" class="text-emerald-700 font-bold hover:underline">Quên tài khoản?</button>
-                </div>
-                <button id="btnLoginSubmit" type="submit" class="w-full py-3.5 bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white font-bold rounded-xl text-sm shadow-lg shadow-emerald-900/20 transition flex items-center justify-center space-x-2">
-                    <span>Đăng Nhập Hệ Thống</span>
-                    <i class="fa-solid fa-arrow-right text-xs"></i>
-                </button>
-            </form>
-        </div>
+            <!-- KHU VỰC ĐĂNG NHẬP BẰNG OAUTH (GOOGLE) -->
+<div class="p-6 sm:p-8 space-y-5 bg-white">
+    <div class="text-center space-y-1">
+        <h2 class="text-sm font-bold text-slate-800 uppercase tracking-wider">Xác Thực Tài Khoản Nội Bộ</h2>
+        <p class="text-xs text-slate-500">Sử dụng tài khoản Google (Gmail) đã được Chủ trang trại cấp quyền để vào hệ thống.</p>
     </div>
+
+    <button id="btnGoogleLogin" type="button" onclick="handleOAuthLogin('google')" 
+        class="w-full py-3.5 px-4 bg-white hover:bg-slate-50 active:scale-[0.99] text-slate-700 font-bold rounded-xl text-sm border-2 border-slate-200 hover:border-emerald-500 shadow-sm transition flex items-center justify-center space-x-3">
+        <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google" class="w-5 h-5">
+        <span>Đăng Nhập Bằng Google</span>
+    </button>
+
+    <div class="bg-emerald-50 border border-emerald-100 rounded-xl p-3 text-[11px] text-emerald-800 flex items-start space-x-2">
+        <i class="fa-solid fa-shield-halved text-emerald-600 mt-0.5"></i>
+        <span>Hệ thống tự động nhận diện vai trò (Chủ trại / Nhân viên / Khách) dựa theo Email Google của bạn.</span>
+    </div>
+</div>
 
     <!-- MÀN HÌNH CHÍNH DASHBOARD -->
     <div id="mainView" class="hidden flex-col min-h-screen">
@@ -1322,96 +1311,9 @@
             return (dStr.includes('T') || dStr.length > 10) ? `${h}:${m} - ${dd}/${mm}/${yyyy}` : `${dd}/${mm}/${yyyy}`;
         }
 
-        window.onload = async function() { 
-            loadLocalState(); 
-            populateWeatherDropdown(); 
-            checkAutoLogin(); 
-            if (supabaseClient) {
-                // Khắc phục lỗi WebSocket không được phép trong Canvas:
-                // Sử dụng HTTP Polling (Cập nhật ngầm định kỳ) thay cho Realtime WebSocket
-                // Cập nhật lại dữ liệu mỗi 30 giây để tránh Race Condition
-                setInterval(() => {
-                    if (db.currentUser) {
-                        syncAllFromCloud();
-                    }
-                }, 30000);
-            }
-        };
+        let isAuthProcessing = false;
 
-        // ĐỒNG BỘ TOÀN BỘ DỮ LIỆU TỪ SUPABASE CLOUD (KẾT HỢP LIMIT ĐỂ TRÁNH QUÁ TẢI)
-        async function syncAllFromCloud() {
-           try {
-                const tables = ['batches', 'categories', 'locations', 'inventory', 'users', 'cameras', 'logs', 'harvests', 'tasks', 'ledger', 'chat_sessions'];
-                for (const table of tables) {
-                    let query = supabaseClient.from(table).select('*');
-                    
-                    if (['logs', 'harvests', 'tasks', 'ledger', 'chat_sessions'].includes(table)) {
-                        // Thường các bảng này sẽ sắp xếp theo ngày/giờ giảm dần. 
-                        // Dùng limit(200) để không treo RAM
-                        query = query.limit(200); 
-                    }
-
-                    const { data, error } = await query;
-                    if (!error && data) {
-                        db[table] = data;
-                    }
-                }
-                saveLocalState();
-                renderAllViews();
-            } catch (e) { console.error("Lỗi đồng bộ Supabase:", e); }
-        }
-
-        function loadLocalState() {
-            const s = localStorage.getItem('ongducfarm_state');
-            if (s) { try { const p = JSON.parse(s); Object.keys(db).forEach(k => { if(p[k]!==undefined) db[k] = p[k]; }); } catch (e) {} }
-        }
-        function saveLocalState() { localStorage.setItem('ongducfarm_state', JSON.stringify(db)); }
-        
-        // SỬA LỖI 1: TÍCH HỢP SUPABASE NATIVE AUTH
-        async function checkAutoLogin() {
-            if(!supabaseClient) return showLoginView();
-            const { data: { session } } = await supabaseClient.auth.getSession();
-            if(session) {
-                await fetchUserProfile(session.user.email);
-            } else { 
-                showLoginView(); 
-            }
-        }
-
-        async function fetchUserProfile(email) {
-            const { data: profile } = await supabaseClient.from('users').select('*').eq('email', email).single();
-            if(profile) {
-                loginSuccess(profile);
-            } else {
-                showToast('Không tìm thấy hồ sơ nhân sự trên DB!', 'error');
-                supabaseClient.auth.signOut();
-                showLoginView();
-            }
-        }
-
-        function showLoginView() { document.getElementById('loginView').classList.remove('hidden'); document.getElementById('mainView').classList.add('hidden'); document.getElementById('mainView').classList.remove('flex');}
-        
-        function handleLogout() { 
-            // Hiển thị popup xác nhận thay vì đăng xuất ngay
-            toggleMobileMenu(); // Đóng menu mobile nếu đang mở
-            openModal('logoutConfirmModal');
-        }
-
-        async function confirmLogout() {
-            if(supabaseClient) {
-                // Hiển thị loading hoặc toast (Tùy chọn)
-                const btn = document.querySelector('#logoutConfirmModal button:last-child');
-                const origText = btn.innerText;
-                btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
-                await supabaseClient.auth.signOut();
-            }
-            db.currentUser = null; 
-            closeModal('logoutConfirmModal');
-            showLoginView(); 
-            showToast('Đã đăng xuất thành công!', 'info');
-        }
-
-        async function handleLoginSubmit(e) {
+        window.onload = async function {
             e.preventDefault();
             const email = document.getElementById('loginUsernameInput').value.trim(); 
             const pwd = document.getElementById('loginPasswordInput').value;
