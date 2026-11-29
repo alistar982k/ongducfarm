@@ -35,12 +35,20 @@
 
     <style>
                 /* Định dạng hiển thị kết quả Trợ lý AI */
-        .ai-markdown h3 { font-size: 16px; font-weight: 900; color: #4338ca; margin-top: 20px; margin-bottom: 10px; display: flex; items-center; }
-        .ai-markdown p { margin-bottom: 10px; line-height: 1.6; }
-        .ai-markdown ul { list-style-type: disc; padding-left: 20px; margin-bottom: 15px; }
-        .ai-markdown li { margin-bottom: 5px; }
+        /* Định dạng hiển thị kết quả Trợ lý AI tối ưu Mobile */
+        .ai-markdown { overflow-wrap: anywhere; word-break: break-word; }
+        .ai-markdown h3 { font-size: 15px; font-weight: 800; color: #4338ca; margin-top: 14px; margin-bottom: 6px; display: flex; align-items: center; }
+        .ai-markdown p { margin-bottom: 8px; line-height: 1.55; }
+        .ai-markdown ul { list-style-type: none; padding-left: 4px; margin-bottom: 10px; }
+        .ai-markdown li { margin-bottom: 4px; }
         .ai-markdown strong { color: #1e293b; font-weight: 800; }
         .ai-highlight { background-color: #fef08a; padding: 0 4px; border-radius: 4px; }
+
+        /* Hỗ trợ màn hình tai thỏ iOS / Android & ẩn thanh cuộn thanh gợi ý */
+        .pt-safe { padding-top: max(12px, env(safe-area-inset-top)); }
+        .pb-safe-chat { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
         body {
             font-family: 'Inter', sans-serif;
@@ -721,77 +729,104 @@
     </div>
 
     <!-- MODALS -->
-    <!-- MODAL TRỢ LÝ AI GEMINI (GIAO DIỆN CHAT CÓ SIDEBAR CLOUD) -->
-    <div id="aiAssistantModal" class="fixed inset-0 bg-slate-950/80 z-50 hidden flex items-center justify-center">
-    <div class="bg-white w-full h-full max-w-none flex flex-col overflow-hidden relative">
-            <!-- Header -->
-            <div class="bg-gradient-to-r from-purple-900 via-indigo-900 to-slate-900 p-4 flex justify-between items-center relative overflow-hidden flex-shrink-0">
-                <div class="absolute -right-4 -bottom-4 opacity-10 text-white text-7xl"><i class="fa-solid fa-robot"></i></div>
-                <div class="relative z-10 flex items-center space-x-3">
-                    <!-- Nút lịch sử dời sang trái và thu nhỏ -->
-                    <button onclick="toggleAiHistorySidebar()" class="w-8 h-8 flex items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 text-white transition tooltip border border-white/20" title="Mở lịch sử"><i class="fa-solid fa-clock-rotate-left text-sm"></i></button>
-                    
-                    <div class="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center backdrop-blur-sm border border-white/20 shadow-lg hidden sm:flex">
-                        <i class="fa-solid fa-robot text-xl text-purple-300 live-pulse"></i>
-                    </div>
-                    <div>
-                        <h3 class="font-black text-white text-base tracking-wide">Trợ Lý Ảo Nông Trại <span class="text-purple-300">AI</span></h3>
-                        <p class="text-[10px] text-indigo-200 font-medium mt-0.5 flex items-center"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1.5 live-pulse"></span> Sẵn sàng phân tích</p>
+    <!-- MODAL TRỢ LÝ AI GEMINI (TỐI ƯU MOBILE & PC) -->
+    <div id="aiAssistantModal" class="fixed inset-0 bg-slate-950/80 z-[60] hidden flex items-center justify-center sm:p-4">
+        <div class="bg-slate-50 w-full h-[100dvh] sm:h-[90vh] sm:max-w-5xl sm:rounded-3xl flex flex-col overflow-hidden relative shadow-2xl">
+            
+            <!-- Header gọn gàng + chống che tai thỏ iOS -->
+            <div class="bg-gradient-to-r from-purple-900 via-indigo-900 to-slate-900 px-3 pb-3 pt-safe sm:p-4 flex justify-between items-center relative overflow-hidden flex-shrink-0 shadow-md">
+                <div class="relative z-10 flex items-center space-x-2.5 min-w-0">
+                    <button onclick="toggleAiHistorySidebar()" class="w-10 h-10 flex items-center justify-center rounded-xl bg-white/10 active:bg-white/25 hover:bg-white/20 text-white transition border border-white/15 flex-shrink-0" title="Lịch sử chat">
+                        <i class="fa-solid fa-clock-rotate-left text-sm"></i>
+                    </button>
+                    <div class="min-w-0">
+                        <h3 class="font-black text-white text-sm sm:text-base tracking-wide truncate">Trợ Lý <span class="text-purple-300">AI Farm</span></h3>
+                        <p class="text-[10px] text-indigo-200 font-medium flex items-center">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1.5 live-pulse"></span>
+                            <span>Kết nối trực tiếp dữ liệu</span>
+                        </p>
                     </div>
                 </div>
-                <div class="relative z-10 flex items-center space-x-2">
-                    <!-- Chỉ giữ lại nút Đóng (X) ở bên phải, làm nổi bật -->
-                    <button onclick="closeModal('aiAssistantModal')" class="w-10 h-10 flex items-center justify-center rounded-xl bg-rose-500/80 hover:bg-rose-600 text-white transition shadow-lg"><i class="fa-solid fa-xmark text-xl"></i></button>
+                <div class="relative z-10 flex items-center space-x-2 flex-shrink-0">
+                    <!-- Nút tạo chat mới ngay trên Header để thao tác 1 chạm -->
+                    <button onclick="startNewAiChat()" class="h-10 px-3 flex items-center justify-center rounded-xl bg-white/15 active:bg-white/25 hover:bg-white/25 text-white text-xs font-bold transition border border-white/15" title="Cuộc trò chuyện mới">
+                        <i class="fa-solid fa-plus sm:mr-1.5"></i><span class="hidden sm:inline">Chat Mới</span>
+                    </button>
+                    <button onclick="closeAIModal()" class="w-10 h-10 flex items-center justify-center rounded-xl bg-rose-500/90 active:bg-rose-600 hover:bg-rose-600 text-white transition shadow-lg">
+                        <i class="fa-solid fa-xmark text-lg"></i>
+                    </button>
                 </div>
             </div>
 
             <!-- CONTAINER CHÍNH CHỨA SIDEBAR & CHAT WINDOW -->
-            <div class="flex flex-1 overflow-hidden relative">
+            <div class="flex flex-1 overflow-hidden relative min-h-0">
                 
+                <!-- LỚP NỀN MỜ ĐỂ CHẠM RA NGOÀI ĐÓNG SIDEBAR TRÊN MOBILE -->
+                <div id="aiSidebarBackdrop" onclick="toggleAiHistorySidebar(false)" class="hidden absolute inset-0 bg-slate-900/50 backdrop-blur-[1px] z-20 transition-opacity"></div>
+
                 <!-- SIDEBAR LỊCH SỬ TỪ CLOUD -->
-                <div id="aiHistorySidebar" class="w-72 bg-slate-50 border-r border-slate-200 flex flex-col absolute inset-y-0 left-0 transform -translate-x-full transition-transform duration-300 z-30 shadow-2xl">
+                <div id="aiHistorySidebar" class="w-[82vw] max-w-xs sm:w-72 bg-slate-50 border-r border-slate-200 flex flex-col absolute inset-y-0 left-0 transform -translate-x-full transition-transform duration-300 z-30 shadow-2xl">
                     <div class="p-3 border-b border-slate-200 bg-white flex justify-between items-center">
-                        <h4 class="font-bold text-slate-700 text-xs flex items-center"><i class="fa-solid fa-cloud text-blue-500 mr-1.5"></i>Lịch sử Chat</h4>
-                        <div class="flex space-x-2">
-                            <button onclick="startNewAiChat()" class="text-xs bg-purple-100 text-purple-700 hover:bg-purple-200 px-2 py-1 rounded font-bold transition flex items-center shadow-sm" title="Cuộc trò chuyện mới"><i class="fa-solid fa-plus mr-1"></i> Mới</button>
-                            <button onclick="toggleAiHistorySidebar()" class="w-6 h-6 flex items-center justify-center text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded transition"><i class="fa-solid fa-xmark"></i></button>
+                        <h4 class="font-bold text-slate-700 text-xs flex items-center">
+                            <i class="fa-solid fa-cloud text-blue-500 mr-1.5"></i>Lịch Sử Trò Chuyện
+                        </h4>
+                        <div class="flex items-center space-x-1.5">
+                            <button onclick="startNewAiChat()" class="text-xs bg-purple-100 text-purple-700 active:bg-purple-200 px-2.5 py-1.5 rounded-lg font-bold transition flex items-center">
+                                <i class="fa-solid fa-plus mr-1"></i>Mới
+                            </button>
+                            <button onclick="toggleAiHistorySidebar(false)" class="w-8 h-8 flex items-center justify-center text-slate-500 hover:text-rose-500 bg-slate-100 rounded-lg transition">
+                                <i class="fa-solid fa-xmark"></i>
+                            </button>
                         </div>
                     </div>
-                    <div id="aiHistoryList" class="flex-1 overflow-y-auto custom-scrollbar p-2 space-y-1">
-                        <!-- Danh sách lịch sử sẽ render ở đây -->
-                    </div>
+                    <div id="aiHistoryList" class="flex-1 overflow-y-auto custom-scrollbar p-2.5 space-y-2"></div>
                 </div>
 
                 <!-- CHAT MAIN WINDOW -->
-                <div class="flex-1 flex flex-col relative min-w-0 bg-slate-50">
-                    <!-- Chat History Window -->
-                    <div id="aiChatWindow" class="flex-1 overflow-y-auto custom-scrollbar p-4 sm:p-6 space-y-5">
-                        <!-- Lời chào ban đầu từ AI -->
-                        <div class="flex gap-3 max-w-[95%] sm:max-w-[85%]">
-                            <div class="w-8 h-8 rounded-full bg-gradient-to-br from-purple-600 to-indigo-600 flex items-center justify-center text-white flex-shrink-0 shadow-md border border-purple-400/50"><i class="fa-solid fa-robot text-xs"></i></div>
-                            <div class="bg-white border border-purple-100 p-4 rounded-2xl rounded-tl-sm text-sm text-slate-700 shadow-sm leading-relaxed">
-                                <p class="font-bold text-purple-800 mb-1">Chào bạn nhỏ! 👋</p>
-                                Mình là Trợ lý AI Vận hành của Ông Đức Farm. Mình đã kết nối trực tiếp với dữ liệu kho, nhật ký, tài chính và danh sách lô trồng hiện tại. Bạn cần mình giúp gì?
-                                
-                                <div class="mt-4 space-y-2 border-t border-purple-50 pt-3">
-                                    <p class="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-2">GỢI Ý TÁC VỤ NHANH:</p>
-                                    <div class="flex flex-wrap gap-2">
-                                        <button onclick="sendQuickPrompt('Viết Báo Cáo & Lên Kế Hoạch Hôm Nay')" class="text-xs font-semibold bg-white text-purple-700 border border-purple-200 px-3 py-2 rounded-xl hover:bg-purple-50 transition flex items-center shadow-sm"><i class="fa-solid fa-wand-magic-sparkles mr-1.5"></i> Lập Báo Cáo Sáng</button>
-                                        <button onclick="sendQuickPrompt('Quét số liệu Nông trại, phát hiện và cảnh báo rủi ro về vật tư, dịch bệnh')" class="text-xs font-semibold bg-white text-rose-600 border border-rose-200 px-3 py-2 rounded-xl hover:bg-rose-50 transition flex items-center shadow-sm"><i class="fa-solid fa-triangle-exclamation mr-1.5"></i> Quét Rủi Ro</button>
-                                        <button onclick="sendQuickPrompt('Lập kế hoạch chăm sóc chi tiết theo thời gian trong ngày cho các lô hiện tại')" class="text-xs font-semibold bg-white text-emerald-600 border border-emerald-200 px-3 py-2 rounded-xl hover:bg-emerald-50 transition flex items-center shadow-sm"><i class="fa-solid fa-list-check mr-1.5"></i> Kế Hoạch Chăm Sóc</button>
-                                    </div>
-                                </div>
+                <div class="flex-1 flex flex-col relative min-w-0 min-h-0 bg-slate-50">
+                    <!-- Cửa sổ tin nhắn -->
+                    <div id="aiChatWindow" class="flex-1 overflow-y-auto custom-scrollbar px-3 py-4 sm:p-6 space-y-3.5 sm:space-y-5 overscroll-contain">
+                        <!-- Lời chào ban đầu gọn gàng -->
+                        <div class="flex gap-2.5 max-w-full sm:max-w-[85%]">
+                            <div class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-gradient-to-br from-purple-600 to-indigo-600 flex items-center justify-center text-white flex-shrink-0 shadow-sm mt-0.5">
+                                <i class="fa-solid fa-robot text-[11px] sm:text-xs"></i>
+                            </div>
+                            <div class="bg-white border border-purple-100 p-3.5 sm:p-4 rounded-2xl rounded-tl-sm text-[13px] sm:text-sm text-slate-700 shadow-sm leading-relaxed">
+                                <p class="font-bold text-purple-800 mb-1">Chào Sếp! 👋</p>
+                                Mình đã kết nối sẵn dữ liệu **kho, nhật ký, sổ quỹ và các lô nuôi trồng** của Ông Đức Farm. Chọn nhanh tác vụ bên dưới hoặc gõ câu hỏi nhé!
                             </div>
                         </div>
                     </div>
 
-                    <!-- Chat Input Area -->
-                    <div class="p-3 sm:p-4 bg-white border-t border-slate-200 flex-shrink-0">
+                    <!-- Thanh gợi ý nhanh cuộn ngang 1 chạm (luôn hiển thị ngay trên ô nhập) -->
+                    <div class="bg-white/95 border-t border-slate-100 px-3 pt-2 pb-1 flex-shrink-0">
+                        <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1 max-w-4xl mx-auto">
+                            <button type="button" onclick="sendQuickPrompt('Viết Báo Cáo & Lên Kế Hoạch Hôm Nay')" class="flex-shrink-0 text-[11px] font-bold bg-purple-50 text-purple-700 border border-purple-200 px-3 py-1.5 rounded-full active:scale-95 transition flex items-center">
+                                <i class="fa-solid fa-wand-magic-sparkles mr-1.5"></i>Báo Cáo Sáng
+                            </button>
+                            <button type="button" onclick="sendQuickPrompt('Quét số liệu Nông trại, phát hiện và cảnh báo rủi ro về vật tư, dịch bệnh')" class="flex-shrink-0 text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200 px-3 py-1.5 rounded-full active:scale-95 transition flex items-center">
+                                <i class="fa-solid fa-triangle-exclamation mr-1.5"></i>Quét Rủi Ro
+                            </button>
+                            <button type="button" onclick="sendQuickPrompt('Lập kế hoạch chăm sóc chi tiết theo thời gian trong ngày cho các lô hiện tại')" class="flex-shrink-0 text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-full active:scale-95 transition flex items-center">
+                                <i class="fa-solid fa-list-check mr-1.5"></i>Kế Hoạch Chăm Sóc
+                            </button>
+                            <button type="button" onclick="sendQuickPrompt('Tóm tắt tình hình thu chi tháng này và gợi ý tối ưu chi phí')" class="flex-shrink-0 text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200 px-3 py-1.5 rounded-full active:scale-95 transition flex items-center">
+                                <i class="fa-solid fa-coins mr-1.5"></i>Thu Chi Tháng
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Ô nhập tin nhắn (font 16px trên Mobile để chống iPhone tự zoom) -->
+                    <div class="px-3 pt-1.5 pb-safe-chat sm:p-4 bg-white flex-shrink-0">
                         <form id="aiChatForm" onsubmit="handleSendChatMessage(event)" class="flex gap-2 items-end relative max-w-4xl mx-auto">
-                            <textarea id="aiChatInput" rows="1" placeholder="Hỏi AI về nông trại (Gõ yêu cầu và nhấn Enter)..." class="flex-1 px-4 py-3 bg-slate-100 border border-slate-200 rounded-2xl text-sm focus:outline-none focus:ring-2 focus:ring-purple-500 focus:bg-white transition resize-none max-h-32 overflow-y-auto custom-scrollbar" onkeydown="if(event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); handleSendChatMessage(event); }"></textarea>
-                            <button type="submit" id="btnSendAiChat" class="w-12 h-12 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white flex items-center justify-center flex-shrink-0 transition shadow-md disabled:opacity-50 disabled:cursor-not-allowed"><i class="fa-solid fa-paper-plane"></i></button>
+                            <textarea id="aiChatInput" rows="1" placeholder="Hỏi Trợ lý AI về nông trại..." 
+                                class="flex-1 px-4 py-2.5 bg-slate-100 border border-slate-200 rounded-2xl text-[16px] sm:text-sm leading-snug focus:outline-none focus:ring-2 focus:ring-purple-500 focus:bg-white transition resize-none max-h-28 overflow-y-auto custom-scrollbar"
+                                onkeydown="if(event.key === 'Enter' && !event.shiftKey && window.innerWidth >= 768) { event.preventDefault(); handleSendChatMessage(event); }"></textarea>
+                            <button type="submit" id="btnSendAiChat" class="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-purple-600 active:scale-95 hover:bg-purple-700 text-white flex items-center justify-center flex-shrink-0 transition shadow-md disabled:opacity-50 disabled:cursor-not-allowed">
+                                <i class="fa-solid fa-paper-plane text-sm"></i>
+                            </button>
                         </form>
-                        <div class="text-center mt-2"><p class="text-[9px] text-slate-400">Trí tuệ nhân tạo có thể cung cấp thông tin không chính xác. Hãy kiểm tra lại các số liệu quan trọng.</p></div>
+                        <p class="hidden sm:block text-center text-[10px] text-slate-400 mt-2">AI có thể sai sót số liệu nhỏ — hãy kiểm tra lại các quyết định quan trọng.</p>
                     </div>
                 </div>
             </div>
@@ -3206,38 +3241,45 @@
         let isAiSidebarOpen = false;
         let currentAiSessionId = 'session-' + Date.now(); // Biến mới để quản lý Phiên
 
-        function toggleAiHistorySidebar() {
+        function closeAIModal() {
+            toggleAiHistorySidebar(false);
+            closeModal('aiAssistantModal');
+            document.body.style.overflow = '';
+        }
+
+        function toggleAiHistorySidebar(forceState) {
             const sidebar = document.getElementById('aiHistorySidebar');
-            isAiSidebarOpen = !isAiSidebarOpen;
+            const backdrop = document.getElementById('aiSidebarBackdrop');
+            isAiSidebarOpen = typeof forceState === 'boolean' ? forceState : !isAiSidebarOpen;
             if (isAiSidebarOpen) {
-                sidebar.classList.remove('-translate-x-full');
+                sidebar?.classList.remove('-translate-x-full');
+                backdrop?.classList.remove('hidden');
             } else {
-                sidebar.classList.add('-translate-x-full');
+                sidebar?.classList.add('-translate-x-full');
+                backdrop?.classList.add('hidden');
             }
         }
-        
+
         function startNewAiChat() {
             currentAiSessionId = 'session-' + Date.now();
             aiChatHistory = [];
             const chatWindow = document.getElementById('aiChatWindow');
-            
-            // Xóa UI chat, chỉ giữ lại lời chào ban đầu
-            while (chatWindow.children.length > 1) {
+            while (chatWindow && chatWindow.children.length > 1) {
                 chatWindow.removeChild(chatWindow.lastChild);
             }
-            
-            if (window.innerWidth < 1024 && isAiSidebarOpen) toggleAiHistorySidebar();
-            
-            document.getElementById('aiChatInput').focus();
-            showToast('Đã bắt đầu cuộc trò chuyện mới!', 'info');
+            toggleAiHistorySidebar(false);
+            renderAiHistoryList();
+            // Chỉ tự động bật bàn phím trên PC, tránh che màn hình trên điện thoại
+            if (window.innerWidth >= 768) {
+                document.getElementById('aiChatInput')?.focus();
+            }
         }
 
         function loadAiChatSession(sessionId) {
             currentAiSessionId = sessionId;
             aiChatHistory = [];
             const chatWindow = document.getElementById('aiChatWindow');
-
-            while (chatWindow.children.length > 1) {
+            while (chatWindow && chatWindow.children.length > 1) {
                 chatWindow.removeChild(chatWindow.lastChild);
             }
 
@@ -3251,41 +3293,39 @@
                 appendMessageToChat(role, role === 'user' ? msg.content : parseAIMarkdown(msg.content));
             });
 
-            if (window.innerWidth < 1024) toggleAiHistorySidebar();
+            toggleAiHistorySidebar(false);
+            renderAiHistoryList();
         }
 
-        // Tự động kéo lịch sử từ DB Cloud (Bảng Logs) và đẩy vào giao diện
         function openAIModal() {
             if (db.currentRole === 'viewer') return showToast('Bạn không có quyền sử dụng Trợ lý AI!', 'error');
             openModal('aiAssistantModal');
-            
-            // Xóa logic tải chat cũ. Thay vào đó, gọi luôn hàm tạo trò chuyện mới
-            startNewAiChat();
+            document.body.style.overflow = 'hidden'; // Khóa cuộn nền phía sau trên Mobile
 
-            // Render lại danh sách lịch sử bên Sidebar
+            startNewAiChat();
             renderAiHistoryList();
 
             setTimeout(() => {
-                // Tự động mở sidebar nếu ở màn hình PC cho trực quan
                 const tx = document.getElementById('aiChatInput');
-                if(tx) { tx.style.height = 'auto'; tx.style.height = (tx.scrollHeight) + 'px'; tx.focus(); }
+                if (tx) {
+                    tx.style.height = 'auto';
+                    if (window.innerWidth >= 768) tx.focus();
+                }
                 const chatWindow = document.getElementById('aiChatWindow');
-                chatWindow.scrollTop = chatWindow.scrollHeight;
-            }, 100);
+                if (chatWindow) chatWindow.scrollTop = chatWindow.scrollHeight;
+            }, 120);
         }
 
         function renderAiHistoryList() {
             const listContainer = document.getElementById('aiHistoryList');
             if (!listContainer) return;
-            
             const cloudHistory = db.chat_sessions || [];
-            
+
             if (cloudHistory.length === 0) {
-                listContainer.innerHTML = '<p class="text-xs text-slate-400 text-center py-4">Chưa có lịch sử trò chuyện.</p>';
+                listContainer.innerHTML = '<p class="text-xs text-slate-400 text-center py-6">Chưa có lịch sử trò chuyện.</p>';
                 return;
             }
 
-            // Nhóm tin nhắn theo Session ID
             const sessions = {};
             cloudHistory.forEach(msg => {
                 const sid = msg.session_id;
@@ -3293,60 +3333,61 @@
                 sessions[sid].push(msg);
             });
 
-            // Sắp xếp Session sao cho cuộc trò chuyện mới nhất (có tin nhắn gần nhất) lên đầu
             const sortedSessions = Object.keys(sessions).sort((a, b) => {
-                const lastA = new Date(sessions[a].sort((x,y) => new Date(x.created_at) - new Date(y.created_at))[sessions[a].length - 1].created_at);
-                const lastB = new Date(sessions[b].sort((x,y) => new Date(x.created_at) - new Date(y.created_at))[sessions[b].length - 1].created_at);
+                const lastA = new Date(sessions[a].sort((x, y) => new Date(x.created_at) - new Date(y.created_at))[sessions[a].length - 1].created_at);
+                const lastB = new Date(sessions[b].sort((x, y) => new Date(x.created_at) - new Date(y.created_at))[sessions[b].length - 1].created_at);
                 return lastB - lastA;
             });
-            
+
             listContainer.innerHTML = sortedSessions.map(sid => {
                 const msgs = sessions[sid].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
                 const firstUserMsg = msgs.find(m => m.role === 'user');
-                
                 let title = firstUserMsg ? firstUserMsg.content : 'Trò chuyện hệ thống...';
-                title = title.replace(/(<([^>]+)>)/gi, "").substring(0, 35) + (title.length > 35 ? '...' : '');
+                title = title.replace(/(<([^>]+)>)/gi, '').substring(0, 35) + (title.length > 35 ? '...' : '');
                 const safeTitle = title.replace(/'/g, "\\'");
 
                 return `
-                    <div class="p-2 bg-white rounded-lg border border-slate-100 shadow-sm text-[11px] mb-1 flex justify-between items-center hover:bg-purple-50 transition cursor-pointer group ${currentAiSessionId === sid ? 'border-purple-300 bg-purple-50' : ''}">
-                        <div class="flex-1 overflow-hidden" onclick="loadAiChatSession('${sid}')">
-                            <div class="font-bold text-slate-700 flex items-center space-x-1.5 mb-0.5"><i class="fa-regular fa-comments text-indigo-500"></i> <span class="truncate">${title}</span></div>
-                            <div class="text-[9px] text-slate-400 pl-4">${msgs.length} tin nhắn</div>
+                    <div class="p-2.5 bg-white rounded-xl border shadow-sm text-xs flex justify-between items-center active:bg-purple-50 hover:bg-purple-50 transition cursor-pointer group ${currentAiSessionId === sid ? 'border-purple-400 bg-purple-50/70' : 'border-slate-200/80'}">
+                        <div class="flex-1 min-w-0 pr-2 py-0.5" onclick="loadAiChatSession('${sid}')">
+                            <div class="font-bold text-slate-700 flex items-center space-x-1.5 mb-0.5">
+                                <i class="fa-regular fa-comments text-indigo-500 flex-shrink-0"></i>
+                                <span class="truncate">${title}</span>
+                            </div>
+                            <div class="text-[10px] text-slate-400 pl-4">${msgs.length} tin nhắn</div>
                         </div>
-                        <button onclick="deleteAiSession('${sid}', '${safeTitle}')" class="w-7 h-7 flex items-center justify-center text-slate-300 hover:text-rose-600 hover:bg-rose-100 rounded-lg transition opacity-0 group-hover:opacity-100 ml-1" title="Xóa cuộc trò chuyện này"><i class="fa-solid fa-trash-can"></i></button>
+                        <!-- Luôn hiển thị trên điện thoại (không cần hover) -->
+                        <button onclick="deleteAiSession('${sid}', '${safeTitle}')" class="w-9 h-9 flex-shrink-0 flex items-center justify-center text-slate-400 hover:text-rose-600 active:bg-rose-100 hover:bg-rose-50 rounded-xl transition opacity-100 lg:opacity-0 lg:group-hover:opacity-100" title="Xóa">
+                            <i class="fa-solid fa-trash-can text-xs"></i>
+                        </button>
                     </div>
                 `;
             }).join('');
         }
 
-        // Lưu tin nhắn lên Supabase (Mượn bảng Logs)
         async function saveAiMessageToCloud(role, content) {
-            const newMsg = { 
+            const newMsg = {
                 session_id: currentAiSessionId,
-                role: role, 
-                content: content, 
+                role: role,
+                content: content,
                 created_at: new Date().toISOString()
             };
-            
-            // Lưu nội bộ để hiển thị ngay lập tức
             const tempId = crypto.randomUUID ? crypto.randomUUID() : 'uuid-' + Date.now();
             db.chat_sessions = db.chat_sessions || [];
             db.chat_sessions.push({ id: tempId, ...newMsg });
             saveLocalState();
             renderAiHistoryList();
 
-            // Đẩy lên Supabase (không truyền ID để PostgreSQL tự động tạo UUID)
             if (supabaseClient) {
                 await supabaseClient.from('chat_sessions').insert([newMsg]);
             }
         }
 
+        // Đã xóa hàm trùng lặp lỗi, xóa đúng bảng chat_sessions trên Supabase
         function deleteAiSession(sessionId, firstQuestion) {
             showConfirmModal('Xóa Cuộc Trò Chuyện', `Bạn có chắc muốn xóa cuộc trò chuyện:\n"${firstQuestion}"?`, async () => {
-                db.chat_sessions = db.chat_sessions.filter(msg => msg.session_id !== sessionId);
+                db.chat_sessions = (db.chat_sessions || []).filter(msg => msg.session_id !== sessionId);
                 saveLocalState();
-                
+
                 if (currentAiSessionId === sessionId) {
                     startNewAiChat();
                 } else {
@@ -3354,37 +3395,8 @@
                 }
 
                 showToast('Đã xóa cuộc trò chuyện!');
-                
-                // Gửi lệnh xóa lên bảng mới của Supabase
                 if (supabaseClient) {
                     await supabaseClient.from('chat_sessions').delete().eq('session_id', sessionId);
-                }
-            });
-        }
-        
-        function deleteAiSession(sessionId, firstQuestion) {
-            showConfirmModal('Xóa Cuộc Trò Chuyện', `Bạn có chắc muốn xóa cuộc trò chuyện:\n"${firstQuestion}"?`, async () => {
-                // Xóa toàn bộ tin nhắn thuộc sessionId này
-                db.logs = db.logs.filter(l => !(l.action_type === 'AI_CHAT_HISTORY' && (l.batch_id === sessionId || (!l.batch_id && sessionId === 'AI_CHAT'))));
-                
-                saveLocalState();
-                
-                // Nếu đang mở đúng đoạn chat bị xóa, thì reset lại cửa sổ chat
-                if (currentAiSessionId === sessionId) {
-                    startNewAiChat();
-                } else {
-                    renderAiHistoryList();
-                }
-
-                showToast('Đã xóa cuộc trò chuyện!');
-                
-                if (supabaseClient) {
-                    let query = supabaseClient.from('logs').delete().eq('action_type', 'AI_CHAT_HISTORY');
-                    if (sessionId === 'AI_CHAT') {
-                        await query.is('batch_id', null);
-                    } else {
-                        await query.eq('batch_id', sessionId);
-                    }
                 }
             });
         }
