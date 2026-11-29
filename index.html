@@ -1375,13 +1375,16 @@
             if (s) {
                 try {
                     const p = JSON.parse(s);
-                    Object.keys(db).forEach(k => { if (p[k] !== undefined) db[k] = p[k]; });
+                    Object.keys(db).forEach(k => {
+                        // Không khôi phục currentUser từ localStorage để tránh bỏ qua bước mở Dashboard
+                        if (k !== 'currentUser' && p[k] !== undefined) db[k] = p[k];
+                    });
                 } catch (e) {}
             }
+            db.currentUser = null;
         }
         function saveLocalState() { localStorage.setItem('ongducfarm_state', JSON.stringify(db)); }
 
-        // LẮNG NGHE TRẠNG THÁI ĐĂNG NHẬP OAUTH TỪ SUPABASE
         function setLoginStatus(msg, type = 'info') {
             const box = document.getElementById('loginStatusBox');
             if (!box) return;
@@ -1393,7 +1396,29 @@
             box.innerText = msg;
         }
 
-        // LẮNG NGHE TRẠNG THÁI ĐĂNG NHẬP OAUTH (ĐÃ SỬA LỖI ĐỨNG HÌNH)
+        // HÀM DÙNG CHUNG ĐỂ KIỂM TRA QUYỀN & MỞ DASHBOARD
+        async function processAuthenticatedUser(userEmail) {
+            const mainView = document.getElementById('mainView');
+            const isMainVisible = mainView && !mainView.classList.contains('hidden');
+            if (isMainVisible && db.currentUser && db.currentUser.email.toLowerCase() === userEmail.toLowerCase()) {
+                return;
+            }
+            if (isAuthProcessing) return;
+            isAuthProcessing = true;
+
+            setLoginStatus(`Đã xác thực Google (${userEmail}). Đang tải dữ liệu...`, 'info');
+            try {
+                await fetchUserProfile(userEmail);
+            } catch (err) {
+                console.error('Lỗi đăng nhập:', err);
+                setLoginStatus('Lỗi xử lý đăng nhập: ' + err.message, 'error');
+                showLoginView();
+            } finally {
+                isAuthProcessing = false;
+            }
+        }
+
+        // LẮNG NGHE TRẠNG THÁI ĐĂNG NHẬP TỪ SUPABASE
         function initAuthListener() {
             if (!supabaseClient) {
                 setLoginStatus('Lỗi: Không khởi tạo được Supabase Client!', 'error');
@@ -1408,95 +1433,105 @@
                 }
 
                 if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED') {
-                    setTimeout(async () => {
+                    setTimeout(() => {
                         if (window.location.hash) {
                             window.history.replaceState(null, '', window.location.pathname + window.location.search);
                         }
-
-                        const userEmail = session.user.email;
-                        if (db.currentUser && db.currentUser.email.toLowerCase() === userEmail.toLowerCase()) {
-                            return;
-                        }
-                        if (isAuthProcessing) return;
-                        isAuthProcessing = true;
-
-                        setLoginStatus(`Đã xác thực Google (${userEmail}). Đang tải dữ liệu...`, 'info');
-                        try {
-                            await fetchUserProfile(userEmail);
-                        } catch (err) {
-                            console.error('Lỗi đăng nhập:', err);
-                            setLoginStatus('Lỗi xử lý đăng nhập: ' + err.message, 'error');
-                            showLoginView();
-                        } finally {
-                            isAuthProcessing = false;
-                        }
+                        processAuthenticatedUser(session.user.email);
                     }, 0);
                 }
             });
         }
 
-        // XỬ LÝ BẤM NÚT ĐĂNG NHẬP BẰNG GOOGLE
+        // XỬ LÝ NÚT ĐĂNG NHẬP GOOGLE TRỰC TIẾP
         const GOOGLE_CLIENT_ID = '918567613494-eamb63cuvo2o5jnuil66trj4ldnergun.apps.googleusercontent.com';
         let currentRawNonce = '';
+        let googleInitRetries = 0;
 
-        // Tạo mã bảo mật Nonce chuẩn cho Supabase + Google
         async function generateGoogleNonce() {
             const bytes = new Uint8Array(32);
             crypto.getRandomValues(bytes);
-            const rawNonce = btoa(String.fromCharCode(...bytes));
+            const rawNonce = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
             const hashBuffer = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rawNonce));
             const hashedNonce = Array.from(new Uint8Array(hashBuffer))
                 .map(b => b.toString(16).padStart(2, '0')).join('');
             return { rawNonce, hashedNonce };
         }
 
-        // Khởi tạo nút Đăng nhập Google (hiện trực tiếp tên Ông Đức Farm)
         async function initGoogleSignInButton() {
             const container = document.getElementById('googleBtnContainer');
             if (!container) return;
 
+            if (window.location.protocol === 'file:') {
+                setLoginStatus('Không thể chạy Google Sign-In từ file://. Hãy mở qua GitHub Pages (https://)!', 'error');
+                return;
+            }
+
             if (!window.google || !window.google.accounts || !window.google.accounts.id) {
+                googleInitRetries++;
+                if (googleInitRetries > 15) {
+                    setLoginStatus('Không tải được nút Google (hãy thử tắt trình chặn quảng cáo ABP rồi tải lại trang).', 'error');
+                    return;
+                }
                 setTimeout(initGoogleSignInButton, 300);
                 return;
             }
 
-            const { rawNonce, hashedNonce } = await generateGoogleNonce();
-            currentRawNonce = rawNonce;
+            try {
+                const { rawNonce, hashedNonce } = await generateGoogleNonce();
+                currentRawNonce = rawNonce;
 
-            window.google.accounts.id.initialize({
-                client_id: GOOGLE_CLIENT_ID,
-                callback: handleGoogleCredentialResponse,
-                nonce: hashedNonce,
-                use_fedcm_for_prompt: true
-            });
+                window.google.accounts.id.initialize({
+                    client_id: GOOGLE_CLIENT_ID,
+                    callback: handleGoogleCredentialResponse,
+                    nonce: hashedNonce,
+                    use_fedcm_for_prompt: false
+                });
 
-            container.innerHTML = '';
-            window.google.accounts.id.renderButton(container, {
-                theme: 'outline',
-                size: 'large',
-                type: 'standard',
-                shape: 'pill',
-                text: 'signin_with',
-                logo_alignment: 'left',
-                width: 320,
-                locale: 'vi'
-            });
+                container.innerHTML = '';
+                window.google.accounts.id.renderButton(container, {
+                    theme: 'outline',
+                    size: 'large',
+                    type: 'standard',
+                    shape: 'pill',
+                    text: 'signin_with',
+                    logo_alignment: 'left',
+                    width: '320',
+                    locale: 'vi'
+                });
+            } catch (err) {
+                console.error('Lỗi khởi tạo nút Google:', err);
+                setLoginStatus('Lỗi khởi tạo nút Google: ' + err.message, 'error');
+            }
         }
 
-        // Nhận token từ Google và đăng nhập thẳng vào Supabase
+        // NHẬN TOKEN TỪ GOOGLE -> ĐĂNG NHẬP SUPABASE -> MỞ THẲNG DASHBOARD
         async function handleGoogleCredentialResponse(response) {
             if (!supabaseClient) return setLoginStatus('Lỗi cấu hình Supabase Client!', 'error');
             setLoginStatus('Đang xác thực tài khoản với hệ thống...', 'info');
 
-            const { data, error } = await supabaseClient.auth.signInWithIdToken({
-                provider: 'google',
-                token: response.credential,
-                nonce: currentRawNonce
-            });
+            try {
+                const { data, error } = await supabaseClient.auth.signInWithIdToken({
+                    provider: 'google',
+                    token: response.credential,
+                    nonce: currentRawNonce
+                });
 
-            if (error) {
-                console.error('Lỗi signInWithIdToken:', error);
-                setLoginStatus('Lỗi đăng nhập: ' + error.message, 'error');
+                if (error) {
+                    console.error('Lỗi signInWithIdToken:', error);
+                    setLoginStatus('Lỗi đăng nhập: ' + error.message, 'error');
+                    initGoogleSignInButton();
+                    return;
+                }
+
+                if (data && data.user && data.user.email) {
+                    await processAuthenticatedUser(data.user.email);
+                } else {
+                    setLoginStatus('Không nhận được thông tin email từ Supabase!', 'error');
+                }
+            } catch (err) {
+                console.error('Lỗi ngoại lệ khi đăng nhập:', err);
+                setLoginStatus('Lỗi kết nối xác thực: ' + err.message, 'error');
                 initGoogleSignInButton();
             }
         }
