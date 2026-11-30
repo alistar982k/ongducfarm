@@ -3050,18 +3050,31 @@ async function handleSendChatMessage(e) {
     try {
         let response;
         if (AI_PROXY_URL) {
-            const { data: { session } } = await supabaseClient.auth.getSession();
-            response = await fetch(AI_PROXY_URL, {
+            let { data: { session } } = await supabaseClient.auth.getSession();
+            if (!session?.access_token) {
+                const refreshed = await supabaseClient.auth.refreshSession();
+                session = refreshed.data?.session;
+            }
+            const callProxy = (token) => fetch(AI_PROXY_URL, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     'apikey': SUPABASE_KEY,
-                    'Authorization': session?.access_token ? `Bearer ${session.access_token}` : ''
+                    'Authorization': token ? `Bearer ${token}` : ''
                 },
                 body: JSON.stringify(payload)
             });
+
+            response = await callProxy(session?.access_token);
+            // Tự động làm mới phiên 1 lần nếu token cũ vừa hết hạn (401)
+            if (response.status === 401) {
+                const refreshed = await supabaseClient.auth.refreshSession();
+                if (refreshed.data?.session?.access_token) {
+                    response = await callProxy(refreshed.data.session.access_token);
+                }
+            }
         } else {
-            response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+            response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -3070,11 +3083,18 @@ async function handleSendChatMessage(e) {
                 body: JSON.stringify(payload)
             });
         }
-        const data = await response.json();
-        
-        if (!response.ok) throw new Error(data.error?.message || "Lỗi máy chủ Google");
 
-        const aiResponseText = data.candidates[0].content.parts[0].text;
+        const rawText = await response.text();
+        let data = {};
+        try { data = JSON.parse(rawText); } catch (_) {}
+
+        if (!response.ok) {
+            const realErr = data?.error?.message || data?.message || data?.msg || rawText.slice(0, 180) || `HTTP ${response.status}`;
+            throw new Error(`[${response.status}] ${realErr}`);
+        }
+
+        const aiResponseText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!aiResponseText) throw new Error('AI không trả về nội dung văn bản.');
         
         // Hiển thị và lưu câu trả lời của AI
         aiChatHistory.push({ role: 'model', parts: [{ text: aiResponseText }] });
