@@ -65,7 +65,7 @@
             <div class="flex items-start justify-between border-b border-slate-100 pb-4 mb-4">
                 <div>
                     <div class="flex items-center space-x-2 mb-1">
-                        <span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider"><i class="fa-solid fa-check-circle mr-1"></i>Đạt Chuẩn An Toàn</span>
+                        <span class="bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded text-[10px] font-black uppercase tracking-wider"><i class="fa-solid fa-check-circle mr-1"></i>Tiêu chuẩn Ông Đức</span>
                     </div>
                     <h2 id="traceProductName" class="text-xl font-black text-slate-800 leading-tight">Đang tải dữ liệu...</h2>
                     <p class="text-xs text-slate-500 mt-1 font-medium">Mã Đóng Gói: <strong id="tracePackCode" class="text-slate-700">---</strong></p>
@@ -81,7 +81,7 @@
                     <p id="traceStartDate" class="text-sm font-black text-slate-800">--/--/----</p>
                 </div>
                 <div class="bg-slate-50 rounded-2xl p-3 border border-slate-100">
-                    <p class="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-0.5"><i class="fa-solid fa-location-dot mr-1"></i>Khu Vực Canh Tác</p>
+                    <p class="text-[10px] text-slate-400 font-bold uppercase tracking-wider mb-0.5"><i class="fa-solid fa-location-dot mr-1"></i>Khu Vực</p>
                     <p id="traceLocation" class="text-sm font-black text-slate-800 truncate">---</p>
                 </div>
             </div>
@@ -126,7 +126,7 @@
             
             let batchData = null;
             let harvestData = null;
-            let catName = 'Nông sản an toàn';
+            let catName = 'Bao ngon luôn';
             let locName = 'Trang trại Ông Đức';
             let logsData = [];
 
@@ -236,9 +236,9 @@
                 html += `
                     <div class="timeline-item bg-gradient-to-r from-emerald-50 to-teal-50 p-4 rounded-2xl shadow-sm border border-emerald-200 mt-6">
                         <div class="timeline-dot harvest"></div>
-                        <h4 class="font-black text-emerald-800 text-sm mb-1">KIỂM ĐỊNH & ĐÓNG GÓI</h4>
+                        <h4 class="font-black text-emerald-800 text-sm mb-1">THU HOẠCH & ĐÓNG GÓI</h4>
                         <div class="text-[10px] text-emerald-600 font-bold mb-2">Ngày: ${harvestDateStr}</div>
-                        <p class="text-xs text-emerald-700 mt-2">Sản phẩm đã đạt chuẩn chất lượng, được đóng gói sẵn sàng phân phối đến tay người tiêu dùng.</p>
+                        <p class="text-xs text-emerald-700 mt-2">Khi bạn đọc tới dòng này đồng nghĩa với việc bạn đã hoàn toàn đồng ý với việc giao toàn bộ tính mạng và sức khỏe vào tay của chúng tôi.</p>
                     </div>
                 `;
             }
