@@ -48,7 +48,7 @@ let db = {
 
 window.addEventListener('keydown', e => { if (e.key === 'Escape') closeAllModals(); });
 window.addEventListener('click', e => {
-    const m = ['imageLightboxModal', 'financialDetailModal', 'exportReportModal', 'cameraModal', 'batchModal', 'categoryModal', 'locationModal', 'userModal', 'driveConfigModal', 'logModal', 'forgotPasswordModal', 'confirmModal', 'inventoryModal', 'qrModal', 'taskModal', 'ledgerModal', 'harvestModal'];
+    const m = ['imageLightboxModal', 'financialDetailModal', 'exportReportModal', 'cameraModal', 'batchModal', 'categoryModal', 'locationModal', 'userModal', 'driveConfigModal', 'logModal', 'confirmModal', 'inventoryModal', 'qrModal', 'taskModal', 'ledgerModal', 'harvestModal'];
     if (m.includes(e.target.id)) closeModal(e.target.id);
 });
 function closeAllModals() { document.querySelectorAll('[id$="Modal"]').forEach(el => el.classList.add('hidden')); }
@@ -127,6 +127,27 @@ window.onload = async function() {
             }
         });
     }
+
+    // Theo dõi trạng thái sóng 4G / Internet ngoài vườn
+    const updateNetworkBanner = () => {
+        const banner = document.getElementById('offlineBanner');
+        if (!banner) return;
+        if (navigator.onLine) {
+            banner.classList.add('hidden');
+        } else {
+            banner.classList.remove('hidden');
+        }
+    };
+    window.addEventListener('online', () => {
+        updateNetworkBanner();
+        showToast('Đã có mạng trở lại! Đang đồng bộ dữ liệu...', 'info');
+        if (db.currentUser) syncAllFromCloud(false);
+    });
+    window.addEventListener('offline', () => {
+        updateNetworkBanner();
+        showToast('Mất kết nối mạng!', 'error');
+    });
+    updateNetworkBanner();
 };
 
 let lastCloudDataSignature = '';
@@ -148,9 +169,11 @@ async function syncAllFromCloud(forceRender = true) {
                 } else if (table === 'logs') {
                     query = query.order('log_date', { ascending: false }).limit(200);
                 } else if (table === 'harvests') {
-                    query = query.order('harvest_date', { ascending: false }).limit(200);
-                } else if (table === 'tasks' || table === 'ledger') {
-                    query = query.order('date', { ascending: false }).limit(200);
+                    query = query.order('harvest_date', { ascending: false }).limit(1000);
+                } else if (table === 'ledger') {
+                    query = query.order('date', { ascending: false }).limit(1000);
+                } else if (table === 'tasks') {
+                    query = query.order('date', { ascending: false }).limit(300);
                 }
                 return query.then(res => ({ table, ...res }));
             })
@@ -193,11 +216,17 @@ function loadLocalState() {
 }
 function saveLocalState() {
     try {
+        const latestChats = [...(db.chat_sessions || [])]
+            .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0))
+            .slice(0, 80);
+        const latestLogs = [...(db.logs || [])]
+            .sort((a, b) => new Date(b.log_date || 0) - new Date(a.log_date || 0))
+            .slice(0, 100);
         const slimState = {
             ...db,
-            // Chỉ giữ 80 tin chat và 100 nhật ký gần nhất trong bộ nhớ tạm của điện thoại
-            chat_sessions: (db.chat_sessions || []).slice(0, 80),
-            logs: (db.logs || []).slice(0, 100)
+            currentUser: null,
+            chat_sessions: latestChats,
+            logs: latestLogs
         };
         localStorage.setItem('ongducfarm_state', JSON.stringify(slimState));
     } catch (e) {
@@ -424,13 +453,24 @@ async function loginSuccess(u) {
 
 }
 
+function applyRoleVisibility() {
+    const r = db.currentRole;
+    document.querySelectorAll('.owner-only, .financial-sensitive').forEach(el => {
+        if (r === 'owner') el.classList.remove('hidden');
+        else el.classList.add('hidden');
+    });
+    document.querySelectorAll('.viewer-hide').forEach(el => {
+        if (r === 'viewer') el.classList.add('hidden');
+        else el.classList.remove('hidden');
+    });
+}
+
 function switchRole(r) {
     db.currentRole = r;
-    const b = document.getElementById('currentRoleBadge'); 
-    b.innerText = r === 'owner' ? 'Chủ Trang Trại' : r === 'worker' ? 'Quản Lý / Nhân Viên' : 'Chỉ Xem'; 
+    const b = document.getElementById('currentRoleBadge');
+    b.innerText = r === 'owner' ? 'Chủ Trang Trại' : r === 'worker' ? 'Quản Lý / Nhân Viên' : 'Chỉ Xem';
     b.className = `px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] font-bold uppercase role-badge-${r} mt-0.5 inline-block`;
-    document.querySelectorAll('.owner-only, .financial-sensitive').forEach(el => r==='owner'? el.classList.remove('hidden'):el.classList.add('hidden'));
-    document.querySelectorAll('.viewer-hide').forEach(el => r==='viewer'? el.classList.add('hidden'):el.classList.remove('hidden'));
+    applyRoleVisibility();
 }
 
 function toggleMobileMenu() { document.getElementById('mobileMenu').classList.toggle('hidden'); }
@@ -469,70 +509,96 @@ function navigateTo(v) {
 }
 
 function renderAllViews() {
-    renderDashboard(); renderCrops(); renderLivestock(); renderAquaculture(); renderInventory(); 
+    renderDashboard(); renderCrops(); renderLivestock(); renderAquaculture(); renderInventory();
     renderTasks(); renderLogs(); renderLedger(); renderLocationsTable(); renderUsersTable(); renderCameras(); renderHarvests();
-    
-    // Chạy render Cashflow (Nếu hàm này tồn tại)
     if (typeof renderCashflow === "function") renderCashflow();
+    // Khóa chặt ẩn/hiện theo vai trò cho cả các thẻ vừa render động
+    applyRoleVisibility();
 }
 
 let expenseChartInst = null, profitChartInst = null;
 function renderDashboard() {
-    document.getElementById('statCropCount').innerText = db.batches.filter(b=>b.domain==='crop' && b.status !== 'harvested').length;
-    document.getElementById('statLivestockCount').innerText = db.batches.filter(b=>b.domain==='livestock' && b.status !== 'harvested').length;
-    document.getElementById('statAquacultureCount').innerText = db.batches.filter(b=>b.domain==='aquaculture' && b.status !== 'harvested').length;
-    document.getElementById('statLogCount').innerText = db.logs.length;
+    document.getElementById('statCropCount').innerText = db.batches.filter(b => b.domain === 'crop' && b.status !== 'harvested').length;
+    document.getElementById('statLivestockCount').innerText = db.batches.filter(b => b.domain === 'livestock' && b.status !== 'harvested').length;
+    document.getElementById('statAquacultureCount').innerText = db.batches.filter(b => b.domain === 'aquaculture' && b.status !== 'harvested').length;
+    document.getElementById('statLogCount').innerText = (db.logs || []).filter(l => l.action_type !== 'AI_CHAT_HISTORY').length;
 
-    let batchCost = 0, batchRev = 0, ledgerExp = 0, ledgerInc = 0;
-    db.batches.forEach(b => {
-        batchCost += Number(b.total_cost || 0);
-        // Chỉ tính dự thu cho lô chưa thu hoạch toàn bộ (lô đã thu đã tính ở db.harvests)
-        if (b.status !== 'harvested') batchRev += Number(b.estimated_revenue || 0);
+    // 1. Dòng tiền thực tế từ Sổ Quỹ (100% từ db.ledger, không cộng trùng)
+    let ledgerExp = 0, ledgerInc = 0;
+    (db.ledger || []).forEach(l => {
+        if (l.type === 'expense') ledgerExp += Number(l.amount || 0);
+        else ledgerInc += Number(l.amount || 0);
     });
-    (db.harvests || []).forEach(h => { batchRev+=Number(h.revenue||0); });
-    db.ledger.forEach(l => { if(l.type==='expense') ledgerExp+=Number(l.amount); else ledgerInc+=Number(l.amount); });
+    const ledgerNet = ledgerInc - ledgerExp;
 
-    document.getElementById('statTotalCost').innerText = formatCurrency(batchCost + ledgerExp);
-    document.getElementById('statTotalRevenue').innerText = formatCurrency(batchRev + ledgerInc);
+    // 2. Kế hoạch các lô ĐANG nuôi trồng (khớp 100% với bảng Chi Tiết >)
+    let activeBatchCost = 0, activeBatchRev = 0;
+    (db.batches || []).filter(b => b.status !== 'harvested').forEach(b => {
+        activeBatchCost += Number(b.total_cost || 0);
+        activeBatchRev += Number(b.estimated_revenue || 0);
+    });
+    const activeBatchProfit = activeBatchRev - activeBatchCost;
+
+    const elLedExp = document.getElementById('statLedgerExpense');
+    const elLedInc = document.getElementById('statLedgerIncome');
+    const elLedNet = document.getElementById('statLedgerNet');
+    const elBatchProfit = document.getElementById('statActiveBatchProfit');
+
+    if (elLedExp) elLedExp.innerText = formatCurrency(ledgerExp);
+    if (elLedInc) elLedInc.innerText = formatCurrency(ledgerInc);
+    if (elLedNet) {
+        elLedNet.innerText = (ledgerNet >= 0 ? '+' : '') + formatCurrency(ledgerNet);
+        elLedNet.className = `font-black ${ledgerNet >= 0 ? 'text-emerald-700' : 'text-rose-600'}`;
+    }
+
+    document.getElementById('statTotalCost').innerText = formatCurrency(activeBatchCost);
+    document.getElementById('statTotalRevenue').innerText = formatCurrency(activeBatchRev);
+    if (elBatchProfit) {
+        elBatchProfit.innerText = (activeBatchProfit >= 0 ? '+' : '') + formatCurrency(activeBatchProfit);
+        elBatchProfit.className = `font-black ${activeBatchProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`;
+    }
 
     const lowStockDiv = document.getElementById('lowStockAlerts');
-    const lowStocks = db.inventory.filter(i => Number(i.quantity) < 15);
-    if(lowStocks.length > 0 && db.currentRole !== 'viewer') {
-        lowStockDiv.innerHTML = lowStocks.map(i => `<div class="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl flex items-center text-xs font-bold shadow-sm mb-2"><i class="fa-solid fa-triangle-exclamation text-rose-500 mr-2 text-base"></i> Cảnh báo: "${i.name}" sắp hết (Kho: ${i.quantity} ${i.unit||''}).</div>`).join('');
+    const lowStocks = (db.inventory || []).filter(i => Number(i.quantity) < 15);
+    if (lowStocks.length > 0 && db.currentRole !== 'viewer') {
+        lowStockDiv.innerHTML = lowStocks.map(i => `<div class="bg-rose-50 border border-rose-200 text-rose-700 px-4 py-3 rounded-xl flex items-center text-xs font-bold shadow-sm mb-2"><i class="fa-solid fa-triangle-exclamation text-rose-500 mr-2 text-base"></i> Cảnh báo: "${escapeHtmlText(i.name)}" sắp hết (Kho: ${i.quantity} ${escapeHtmlText(i.unit || '')}).</div>`).join('');
         lowStockDiv.classList.remove('hidden');
-    } else { lowStockDiv.innerHTML = ''; }
+    } else {
+        lowStockDiv.innerHTML = '';
+    }
 
-    renderCharts(batchCost, ledgerExp, batchRev, ledgerInc);
+    renderCharts(activeBatchCost, ledgerExp);
 }
 
-function renderCharts(batchCost, ledgerExp, batchRev, ledgerInc) {
-    if(!document.getElementById('expenseChart')) return;
-    if(expenseChartInst) expenseChartInst.destroy();
-    if(profitChartInst) profitChartInst.destroy();
+function renderCharts(activeBatchCost, ledgerExp) {
+    if (typeof Chart === 'undefined' || !document.getElementById('expenseChart')) return;
+    if (expenseChartInst) expenseChartInst.destroy();
+    if (profitChartInst) profitChartInst.destroy();
 
     expenseChartInst = new Chart(document.getElementById('expenseChart').getContext('2d'), {
-        type: 'doughnut', data: { labels: ['Chi Phí Lô/Lứa', 'Chi Phí Quỹ Chung'], datasets: [{ data: [batchCost, ledgerExp], backgroundColor: ['#10b981', '#f59e0b'], borderWidth: 0 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: {font:{size:10, family:'Inter'}} } } }
+        type: 'doughnut',
+        data: {
+            labels: ['Chi Phí Lô Đang Chạy', 'Thực Chi Sổ Quỹ'],
+            datasets: [{ data: [activeBatchCost, ledgerExp], backgroundColor: ['#10b981', '#f59e0b'], borderWidth: 0 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { font: { size: 10, family: 'Inter' } } } } }
     });
 
-    let cropP=0, lsP=0, aquaP=0;
-    db.batches.forEach(b => {
-        let estRev = b.status === 'harvested' ? 0 : Number(b.estimated_revenue || 0);
-        let p = estRev - Number(b.total_cost || 0);
-        if(b.domain==='crop') cropP+=p; else if(b.domain==='livestock') lsP+=p; else aquaP+=p;
-    });
-    (db.harvests || []).forEach(h => {
-        let b = db.batches.find(x => x.id === h.batch_id);
-        if(b) {
-            if(b.domain==='crop') cropP+=Number(h.revenue||0); 
-            else if(b.domain==='livestock') lsP+=Number(h.revenue||0); 
-            else aquaP+=Number(h.revenue||0);
-        }
+    let cropP = 0, lsP = 0, aquaP = 0;
+    (db.batches || []).filter(b => b.status !== 'harvested').forEach(b => {
+        const p = Number(b.estimated_revenue || 0) - Number(b.total_cost || 0);
+        if (b.domain === 'crop') cropP += p;
+        else if (b.domain === 'livestock') lsP += p;
+        else aquaP += p;
     });
 
     profitChartInst = new Chart(document.getElementById('profitChart').getContext('2d'), {
-        type: 'bar', data: { labels: ['Trồng Trọt', 'Vật Nuôi', 'Thủy Sản'], datasets: [{ label: 'Lợi Nhuận Kỳ Vọng (VNĐ)', data: [cropP, lsP, aquaP], backgroundColor: ['#10b981', '#f59e0b', '#06b6d4'], borderRadius: 6 }] },
-        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { callback: v=>v/1000000+'M' } } }, plugins: { legend: { display: false } } }
+        type: 'bar',
+        data: {
+            labels: ['Trồng Trọt', 'Vật Nuôi', 'Thủy Sản'],
+            datasets: [{ label: 'Lợi Nhuận Kỳ Vọng (VNĐ)', data: [cropP, lsP, aquaP], backgroundColor: ['#10b981', '#f59e0b', '#06b6d4'], borderRadius: 6 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, ticks: { callback: v => (v / 1000000) + 'M' } } }, plugins: { legend: { display: false } } }
     });
 }
 
@@ -571,44 +637,63 @@ function filterLivestockTab(type) { db.livestockFilter = type; ['all','giasuc','
 function filterAquacultureTab(type) { db.aquacultureFilter = type; ['all','canuocngot','dacsan'].forEach(t => { document.getElementById(`btn-aqua-${t}`)&&(document.getElementById(`btn-aqua-${t}`).className=t===type?"pb-2 border-b-2 border-cyan-600 text-cyan-600 font-bold":"pb-2 border-b-2 border-transparent text-slate-500 font-medium") }); renderAquaculture(); }
 function filterHarvestTab(type) { db.harvestFilter = type; ['all','crop','livestock','aquaculture'].forEach(t => { document.getElementById(`btn-harvest-${t}`)&&(document.getElementById(`btn-harvest-${t}`).className=t===type?"pb-2 border-b-2 border-orange-600 text-orange-600 font-bold":"pb-2 border-b-2 border-transparent text-slate-500 font-medium") }); renderHarvests(); } 
 
-function renderCrops() { 
-    const list = db.batches.filter(b => b.domain === 'crop' && b.status !== 'harvested' && (db.cropFilter === 'all' || (db.categories.find(c => c.id === b.category_id)?.subtype === db.cropFilter)));
-    document.getElementById('cropsGrid').innerHTML = sortBatches(list).map(createBatchCardHTML).join('') || '<p class="col-span-full text-center text-xs text-slate-400 py-8">Chưa có lô trồng trọt nào.</p>'; 
+function matchesBatchSearch(batch, keyword) {
+    if (!keyword) return true;
+    const cat = db.categories.find(c => c.id === (batch.category_id || batch.categoryId)) || {};
+    const loc = db.locations.find(l => l.id === (batch.location_id || batch.locationId)) || {};
+    const haystack = `${batch.code || ''} ${cat.name || ''} ${loc.name || ''} ${batch.stage_phase || ''} ${batch.notes || ''}`.toLowerCase();
+    return haystack.includes(keyword);
 }
-function renderLivestock() { 
-    const list = db.batches.filter(b => b.domain === 'livestock' && b.status !== 'harvested' && (db.livestockFilter === 'all' || (db.categories.find(c => c.id === b.category_id)?.subtype === db.livestockFilter)));
-    document.getElementById('livestockGrid').innerHTML = sortBatches(list).map(createBatchCardHTML).join('') || '<p class="col-span-full text-center text-xs text-slate-400 py-8">Chưa có lứa vật nuôi nào.</p>'; 
+
+function renderCrops() {
+    const kw = (document.getElementById('cropSearchInput')?.value || '').trim().toLowerCase();
+    const list = db.batches.filter(b => b.domain === 'crop' && b.status !== 'harvested'
+        && (db.cropFilter === 'all' || (db.categories.find(c => c.id === b.category_id)?.subtype === db.cropFilter))
+        && matchesBatchSearch(b, kw));
+    document.getElementById('cropsGrid').innerHTML = sortBatches(list).map(createBatchCardHTML).join('') || '<p class="col-span-full text-center text-xs text-slate-400 py-8">Không tìm thấy lô trồng trọt nào.</p>';
 }
-function renderAquaculture() { 
-    const list = db.batches.filter(b => b.domain === 'aquaculture' && b.status !== 'harvested' && (db.aquacultureFilter === 'all' || (db.categories.find(c => c.id === b.category_id)?.subtype === db.aquacultureFilter)));
-    document.getElementById('aquacultureGrid').innerHTML = sortBatches(list).map(createBatchCardHTML).join('') || '<p class="col-span-full text-center text-xs text-slate-400 py-8">Chưa có ao nuôi thủy sản nào.</p>'; 
+function renderLivestock() {
+    const kw = (document.getElementById('livestockSearchInput')?.value || '').trim().toLowerCase();
+    const list = db.batches.filter(b => b.domain === 'livestock' && b.status !== 'harvested'
+        && (db.livestockFilter === 'all' || (db.categories.find(c => c.id === b.category_id)?.subtype === db.livestockFilter))
+        && matchesBatchSearch(b, kw));
+    document.getElementById('livestockGrid').innerHTML = sortBatches(list).map(createBatchCardHTML).join('') || '<p class="col-span-full text-center text-xs text-slate-400 py-8">Không tìm thấy lứa vật nuôi nào.</p>';
+}
+function renderAquaculture() {
+    const kw = (document.getElementById('aquacultureSearchInput')?.value || '').trim().toLowerCase();
+    const list = db.batches.filter(b => b.domain === 'aquaculture' && b.status !== 'harvested'
+        && (db.aquacultureFilter === 'all' || (db.categories.find(c => c.id === b.category_id)?.subtype === db.aquacultureFilter))
+        && matchesBatchSearch(b, kw));
+    document.getElementById('aquacultureGrid').innerHTML = sortBatches(list).map(createBatchCardHTML).join('') || '<p class="col-span-full text-center text-xs text-slate-400 py-8">Không tìm thấy ao nuôi thủy sản nào.</p>';
 }
 
 function createBatchCardHTML(batch) {
     const cat = db.categories.find(c => c.id === (batch.category_id || batch.categoryId)) || { name: 'N/A' };
     const loc = db.locations.find(l => l.id === (batch.location_id || batch.locationId)) || { name: 'N/A' };
+    const finHtml = db.currentRole === 'owner' ? `
+            <div class="financial-sensitive pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                <span class="text-slate-400">Chi phí: <strong class="text-rose-600">${formatCurrency(batch.total_cost || 0)}</strong></span>
+                <span class="text-slate-400">Dự thu: <strong class="text-emerald-600">${formatCurrency(batch.estimated_revenue || 0)}</strong></span>
+            </div>` : '';
     return `
         <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3 relative overflow-hidden transition hover:shadow-md hover:border-emerald-300">
             <div class="flex items-center justify-between border-b border-slate-100 pb-2">
                 <div>
-                    <span class="font-black text-emerald-800 text-sm block">${batch.code}</span>
-                    <span class="text-[11px] font-bold text-slate-500">${cat.name}</span>
+                    <span class="font-black text-emerald-800 text-sm block">${escapeHtmlText(batch.code)}</span>
+                    <span class="text-[11px] font-bold text-slate-500">${escapeHtmlText(cat.name)}</span>
                 </div>
                 <div class="flex flex-col items-end space-y-1">
                     <span class="px-2 py-0.5 ${batch.health_status==='good'?'bg-emerald-100 text-emerald-800':batch.health_status==='warning'?'bg-amber-100 text-amber-800':'bg-rose-100 text-rose-800'} rounded font-bold text-[10px]">${batch.health_status==='good'?'Tốt':batch.health_status==='warning'?'Cảnh báo nhẹ':'Dịch bệnh'}</span>
-                    <span class="text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">${batch.stage_phase}</span>
+                    <span class="text-[10px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">${escapeHtmlText(batch.stage_phase)}</span>
                 </div>
             </div>
             <div class="text-xs space-y-1.5 text-slate-600">
-                <p><i class="fa-solid fa-location-dot text-slate-400 mr-1.5"></i>Vị trí: <strong>${loc.name}</strong></p>
+                <p><i class="fa-solid fa-location-dot text-slate-400 mr-1.5"></i>Vị trí: <strong>${escapeHtmlText(loc.name)}</strong></p>
                 <p><i class="fa-solid fa-cubes text-slate-400 mr-1.5"></i>SL ban đầu: <strong>${formatNumber(batch.initial_quantity)}</strong></p>
-                <p><i class="fa-solid fa-chart-line text-emerald-600 mr-1.5"></i>Sản lượng: <strong class="text-emerald-700">${batch.yield_amount||'Chưa có'}</strong></p>
+                <p><i class="fa-solid fa-chart-line text-emerald-600 mr-1.5"></i>Sản lượng: <strong class="text-emerald-700">${escapeHtmlText(batch.yield_amount || 'Chưa có')}</strong></p>
             </div>
-            <div class="financial-sensitive pt-2 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                <span class="text-slate-400">Chi phí: <strong class="text-rose-600">${formatCurrency(batch.total_cost || 0)}</strong></span>
-                <span class="text-slate-400">Dự thu: <strong class="text-emerald-600">${formatCurrency(batch.estimated_revenue || 0)}</strong></span>
-            </div>
-            ${db.currentRole!=='viewer' ? `
+            ${finHtml}
+            ${db.currentRole !== 'viewer' ? `
             <div class="pt-2 flex justify-between items-center border-t border-slate-100">
                 <button onclick="openHarvestModal('${batch.id}')" class="px-2.5 py-1.5 bg-orange-50 hover:bg-orange-100 text-orange-700 font-bold rounded-lg text-[10px] transition"><i class="fa-solid fa-basket-shopping mr-1"></i>Thu Hoạch</button>
                 <div class="flex space-x-1">
@@ -661,7 +746,7 @@ function renderHarvests() {
             <div class="text-xs space-y-1.5 text-slate-600">
                 <p><i class="fa-regular fa-calendar-check text-slate-400 w-4 text-center mr-1"></i>Ngày thu: <strong class="text-slate-800">${formatDateStandard(h.harvest_date)}</strong></p>
                 <p><i class="fa-solid fa-scale-balanced text-slate-400 w-4 text-center mr-1"></i>Sản lượng: <strong class="text-orange-700">${formatNumber(h.quantity)} ${h.unit}</strong></p>
-                <p class="financial-sensitive"><i class="fa-solid fa-money-bill-wave text-slate-400 w-4 text-center mr-1"></i>Doanh thu: <strong class="text-emerald-600">${formatCurrency(h.revenue || 0)}</strong></p>
+                ${db.currentRole === 'owner' ? `<p class="financial-sensitive"><i class="fa-solid fa-money-bill-wave text-slate-400 w-4 text-center mr-1"></i>Doanh thu: <strong class="text-emerald-600">${formatCurrency(h.revenue || 0)}</strong></p>` : ''}
                 ${h.notes ? `<p class="italic text-[10px] bg-white/60 p-2 rounded border border-orange-50 mt-1">"${h.notes}"</p>` : ''}
             </div>
             <div class="pt-2 mt-2 border-t border-orange-100 flex justify-between items-center">
@@ -890,6 +975,7 @@ function openEditBatchModal(id) {
 // HÀM LƯU LÔ HOÀN CHỈNH - ĐÃ KẾT NỐI SUPABASE CLOUD
 async function handleSaveBatch(e) {
     e.preventDefault();
+    if (db.currentRole === 'viewer') return showToast('Không có quyền chỉnh sửa!', 'error');
     const editId = document.getElementById('batchEditIdInput').value;
     const bData = {
         code: document.getElementById('batchCodeInput').value,
@@ -941,6 +1027,7 @@ async function handleSaveBatch(e) {
 }
 
 async function deleteBatch(id) {
+    if (db.currentRole === 'viewer') return showToast('Không có quyền xóa!', 'error');
     showConfirmModal('Xóa Lô/Lứa', 'Bạn có chắc chắn muốn xóa dữ liệu này?', async () => {
         db.batches = db.batches.filter(b => b.id !== id); 
         saveLocalState(); 
@@ -1017,13 +1104,21 @@ function deleteCategory(id) {
 function renderLogs() {
     const grid = document.getElementById('logsGrid');
     if(!grid) return;
+    const kw = (document.getElementById('logSearchInput')?.value || '').trim().toLowerCase();
     
-    // LỌC CHAT AI VÀ SẮP XẾP CHUẨN XÁC THEO THỜI GIAN TỪ MỚI ĐẾN CŨ
-    const displayLogs = db.logs
-        .filter(l => l.action_type !== 'AI_CHAT_HISTORY')
+    // LỌC CHAT AI, LỌC TÌM KIẾM VÀ SẮP XẾP TỪ MỚI ĐẾN CŨ
+    const displayLogs = (db.logs || [])
+        .filter(l => {
+            if (l.action_type === 'AI_CHAT_HISTORY') return false;
+            if (!kw) return true;
+            const b = db.batches.find(x => x.id === l.batch_id) || {};
+            const loc = db.locations.find(x => x.id === b.location_id) || {};
+            const hay = `${l.action_type || ''} ${l.description || ''} ${l.created_by || ''} ${b.code || ''} ${loc.name || ''}`.toLowerCase();
+            return hay.includes(kw);
+        })
         .sort((a, b) => new Date(b.log_date) - new Date(a.log_date));
     
-    if(displayLogs.length===0) { grid.innerHTML='<p class="col-span-full text-center text-xs text-slate-400 py-8">Chưa có nhật ký thực địa nào.</p>'; return; }
+    if(displayLogs.length===0) { grid.innerHTML='<p class="col-span-full text-center text-xs text-slate-400 py-8">Không có nhật ký thực địa nào.</p>'; return; }
     
     // Xóa hàm .slice().reverse() cũ vì đã sort chính xác ở trên
     grid.innerHTML = displayLogs.map(l => {
@@ -1071,13 +1166,69 @@ function renderLogs() {
             </div>`;
     }).join('');
 }
+let pendingWatermarkedLogImage = null;
+
+function clearLogImagePreview() {
+    pendingWatermarkedLogImage = null;
+    const inp = document.getElementById('logImageInput');
+    if (inp) inp.value = '';
+    document.getElementById('logImagePreviewBox')?.classList.add('hidden');
+}
+
+async function previewLogWatermarkedImage() {
+    const fileInput = document.getElementById('logImageInput');
+    const previewBox = document.getElementById('logImagePreviewBox');
+    const previewImg = document.getElementById('logImagePreviewImg');
+    const previewStatus = document.getElementById('logImagePreviewStatus');
+    if (!fileInput || !fileInput.files[0]) {
+        clearLogImagePreview();
+        return;
+    }
+
+    pendingWatermarkedLogImage = null;
+    if (previewBox) previewBox.classList.remove('hidden');
+    if (previewStatus) previewStatus.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-1"></i>Đang đóng dấu ngày giờ & GPS...';
+
+    try {
+        const bId = document.getElementById('logBatchSelect')?.value;
+        const batchObj = db.batches.find(b => b.id === bId);
+        const locObj = db.locations.find(l => l.id === batchObj?.location_id);
+        const catObj = db.categories.find(c => c.id === batchObj?.category_id);
+        const locParts = [
+            locObj?.name || 'Ông Đức Farm',
+            batchObj?.code ? `Lô ${batchObj.code}` : '',
+            catObj?.name || ''
+        ].filter(Boolean);
+        const gpsText = await getCurrentGPSCoords(2500);
+
+        const stamped = await compressAndWatermarkImage(fileInput.files[0], {
+            logDate: document.getElementById('logDateInput')?.value,
+            locationLine: locParts.join(' • '),
+            actionType: document.getElementById('logActionSelect')?.value,
+            staffName: db.currentUser?.name || 'Admin',
+            gpsText: gpsText
+        });
+
+        pendingWatermarkedLogImage = stamped;
+        if (previewImg) previewImg.src = stamped;
+        if (previewStatus) previewStatus.innerHTML = '<i class="fa-solid fa-circle-check mr-1"></i>Ảnh đã đóng dấu sẵn sàng tải lên Drive:';
+    } catch (err) {
+        console.error('Lỗi xem trước ảnh:', err);
+        if (previewStatus) previewStatus.innerHTML = '<i class="fa-solid fa-triangle-exclamation text-rose-500 mr-1"></i>Không thể đóng dấu ảnh này.';
+    }
+}
+
 function openAddLogModal() {
     if (db.currentRole === 'viewer') return showToast('Không có quyền!', 'error');
-    document.getElementById('logBatchSelect').innerHTML = db.batches.map(b => `<option value="${b.id}">${b.code}</option>`).join('');
+    const activeBatches = (db.batches || []).filter(b => b.status !== 'harvested');
+    const batchOptions = activeBatches.length > 0
+        ? activeBatches.map(b => `<option value="${b.id}">${escapeHtmlText(b.code)}</option>`).join('')
+        : (db.batches || []).map(b => `<option value="${b.id}">${escapeHtmlText(b.code)} (Đã thu hoạch)</option>`).join('');
+    document.getElementById('logBatchSelect').innerHTML = batchOptions;
     document.getElementById('logDateInput').value = getVNDateTimeString();
     document.getElementById('logUseInventoryCheckbox').checked = false;
     document.getElementById('logDescInput').value = '';
-    document.getElementById('logImageInput').value = '';
+    clearLogImagePreview();
     toggleLogInventoryParams();
     openModal('logModal');
 }
@@ -1380,6 +1531,7 @@ async function compressAndWatermarkImage(file, meta = {}) {
 
 async function handleSaveLog(e) {
     e.preventDefault();
+    if (db.currentRole === 'viewer') return showToast('Không có quyền ghi nhật ký!', 'error');
     const submitBtn = document.getElementById('logSubmitBtn');
     submitBtn.disabled = true;
     submitBtn.innerText = "Đang xử lý...";
@@ -1417,24 +1569,27 @@ async function handleSaveLog(e) {
         try{ 
             showToast('Đang đóng dấu ngày giờ, vị trí & tải ảnh lên Drive...', 'info');
 
-            // Lấy thông tin vị trí thửa đất, mã lô, hoạt động và tọa độ GPS
-            const batchObj = db.batches.find(b => b.id === bId);
-            const locObj = db.locations.find(l => l.id === batchObj?.location_id);
-            const catObj = db.categories.find(c => c.id === batchObj?.category_id);
-            const locParts = [
-                locObj?.name || 'Ông Đức Farm',
-                batchObj?.code ? `Lô ${batchObj.code}` : '',
-                catObj?.name || ''
-            ].filter(Boolean);
-            const gpsText = await getCurrentGPSCoords(2500);
+            let compressedBase64 = pendingWatermarkedLogImage;
+            if (!compressedBase64) {
+                const batchObj = db.batches.find(b => b.id === bId);
+                const locObj = db.locations.find(l => l.id === batchObj?.location_id);
+                const catObj = db.categories.find(c => c.id === batchObj?.category_id);
+                const locParts = [
+                    locObj?.name || 'Ông Đức Farm',
+                    batchObj?.code ? `Lô ${batchObj.code}` : '',
+                    catObj?.name || ''
+                ].filter(Boolean);
+                const gpsText = await getCurrentGPSCoords(2500);
 
-            const compressedBase64 = await compressAndWatermarkImage(fileInput.files[0], {
-                logDate: document.getElementById('logDateInput').value,
-                locationLine: locParts.join(' • '),
-                actionType: document.getElementById('logActionSelect').value,
-                staffName: db.currentUser?.name || 'Admin',
-                gpsText: gpsText
-            });
+                compressedBase64 = await compressAndWatermarkImage(fileInput.files[0], {
+                    logDate: document.getElementById('logDateInput').value,
+                    locationLine: locParts.join(' • '),
+                    actionType: document.getElementById('logActionSelect').value,
+                    staffName: db.currentUser?.name || 'Admin',
+                    gpsText: gpsText
+                });
+            }
+            pendingWatermarkedLogImage = null;
             const base64Data = compressedBase64.split(',')[1];
             const mimeType = "image/jpeg";
             
@@ -1515,6 +1670,7 @@ async function handleSaveLog(e) {
 }
 
 function deleteLog(id) {
+    if (db.currentRole === 'viewer') return showToast('Không có quyền xóa nhật ký!', 'error');
     showConfirmModal('Xóa Nhật Ký', 'Bạn chắc chắn muốn xóa bản ghi này?', async () => {
         db.logs = db.logs.filter(x => x.id !== id);
         saveLocalState();
@@ -1745,10 +1901,11 @@ function renderLocationsTable() {
 
     tbody.innerHTML = sortedLocs.map(l => `<tr class="hover:bg-slate-50"><td class="p-4 font-bold">${l.name}</td><td class="p-4">${typeMap[l.type] || l.type}</td><td class="p-4 font-medium">${l.area ? l.area + ' m²' : '---'}</td><td class="p-4 text-right">${db.currentRole==='owner'?`<button onclick="openEditLocationModal('${l.id}')" class="text-indigo-600 mr-2"><i class="fa-solid fa-pen"></i></button><button onclick="deleteLocation('${l.id}')" class="text-rose-600"><i class="fa-solid fa-trash"></i></button>`:''}</td></tr>`).join('');
 }
-function openAddLocationModal() { document.getElementById('locationForm').reset(); document.getElementById('locEditIdInput').value=''; document.getElementById('locationModalTitle').innerText='Thêm Khu Vực'; openModal('locationModal'); }
-function openEditLocationModal(id) { const l = db.locations.find(x=>x.id===id); if(!l) return; document.getElementById('locEditIdInput').value=l.id; document.getElementById('locNameInput').value=l.name; document.getElementById('locTypeSelect').value=l.type; document.getElementById('locAreaInput').value=l.area||''; document.getElementById('locationModalTitle').innerText='Sửa Khu Vực'; openModal('locationModal'); }
-async function handleSaveLocation(e) { 
-    e.preventDefault(); 
+function openAddLocationModal() { if (db.currentRole !== 'owner') return showToast('Chỉ Chủ trang trại mới có quyền!', 'error'); document.getElementById('locationForm').reset(); document.getElementById('locEditIdInput').value=''; document.getElementById('locationModalTitle').innerText='Thêm Khu Vực'; openModal('locationModal'); }
+function openEditLocationModal(id) { if (db.currentRole !== 'owner') return showToast('Chỉ Chủ trang trại mới có quyền!', 'error'); const l = db.locations.find(x=>x.id===id); if(!l) return; document.getElementById('locEditIdInput').value=l.id; document.getElementById('locNameInput').value=l.name; document.getElementById('locTypeSelect').value=l.type; document.getElementById('locAreaInput').value=l.area||''; document.getElementById('locationModalTitle').innerText='Sửa Khu Vực'; openModal('locationModal'); }
+async function handleSaveLocation(e) {
+    e.preventDefault();
+    if (db.currentRole !== 'owner') return showToast('Chỉ Chủ trang trại mới có quyền!', 'error'); 
     const id=document.getElementById('locEditIdInput').value, name=document.getElementById('locNameInput').value, type=document.getElementById('locTypeSelect').value, area=document.getElementById('locAreaInput').value; 
     
     if(id){
@@ -1770,7 +1927,8 @@ async function handleSaveLocation(e) {
     } 
     saveLocalState(); closeModal('locationModal'); renderLocationsTable(); 
 }
-function deleteLocation(id) { 
+function deleteLocation(id) {
+    if (db.currentRole !== 'owner') return showToast('Chỉ Chủ trang trại mới có quyền!', 'error');
     showConfirmModal('Xóa Khu Vực', 'Xác nhận xóa?', async ()=>{
         db.locations=db.locations.filter(x=>x.id!==id); 
         saveLocalState(); 
@@ -1826,8 +1984,9 @@ function openEditUserModal(id) {
     openModal('userModal');
 }
 
-async function handleSaveUser(e) { 
-    e.preventDefault(); 
+async function handleSaveUser(e) {
+    e.preventDefault();
+    if (db.currentRole !== 'owner') return showToast('Chỉ Chủ trang trại mới có quyền!', 'error'); 
     
     const id = document.getElementById('userEditIdInput').value;
     const name = document.getElementById('userNameInput').value;
@@ -1856,14 +2015,15 @@ async function handleSaveUser(e) {
             const { error } = await supabaseClient.from('users').insert([newUser]);
             if(error) console.error("Lỗi Supabase Insert User:", error);
         }
-        showToast('Đã thêm nhân viên! Nhớ tạo Auth bằng Dashboard nhé!');
+        showToast('Đã thêm nhân viên! Họ có thể đăng nhập ngay bằng nút Google.');
     }
     
     saveLocalState(); 
     closeModal('userModal'); 
     renderUsersTable(); 
 }
-function deleteUser(id) { 
+function deleteUser(id) {
+    if (db.currentRole !== 'owner') return showToast('Chỉ Chủ trang trại mới có quyền!', 'error');
     const u = db.users.find(x => x.id === id);
     if (u && u.email === 'alistar982k@gmail.com' && db.currentUser?.email !== 'alistar982k@gmail.com') {
         return showToast('Không có quyền xóa tài khoản Admin cấp cao!', 'error');
@@ -1881,119 +2041,135 @@ function openExportReportModal() { openModal('exportReportModal'); }
 
 // HÀM TẠO DỮ LIỆU LÔ CANH TÁC CÓ ÁP DỤNG SORT THÔNG MINH ABC VÀ NHÓM THEO YÊU CẦU
 function buildReportData() {
+    const isOwner = db.currentRole === 'owner';
     const batchOrder = { 'caynganngay': 1, 'caylaunam': 2, 'giasuc': 3, 'giacam': 4, 'canuocngot': 5, 'dacsan': 6 };
-    
-    const sortedBatches = [...db.batches].sort((a, b) => {
+
+    const sortedBatches = [...(db.batches || [])].filter(b => b.status !== 'harvested').sort((a, b) => {
         const catA = db.categories.find(c => c.id === a.category_id) || {};
         const catB = db.categories.find(c => c.id === b.category_id) || {};
-        
-        // 1. Sắp xếp theo nhóm (Cây ngắn ngày -> lâu năm -> gia súc...)
         const weightA = batchOrder[catA.subtype] || 99;
         const weightB = batchOrder[catB.subtype] || 99;
         if (weightA !== weightB) return weightA - weightB;
-        
-        // 2. Sắp xếp theo tên giống ABC trong cùng một nhóm
         const nameA = catA.name || '';
         const nameB = catB.name || '';
         if (nameA.localeCompare(nameB, 'vi') !== 0) return nameA.localeCompare(nameB, 'vi');
-        
-        // 3. Nếu cùng tên giống, sắp xếp theo mã lô
         return a.code.localeCompare(b.code, undefined, { numeric: true, sensitivity: 'base' });
     });
 
     return sortedBatches.map(b => {
-        const cat = db.categories.find(c=>c.id===b.category_id)||{}; 
-        const loc = db.locations.find(l=>l.id===b.location_id)||{};
-        return {
-            'Mã Lô/Lứa': b.code, 
-            'Giống/Loài': cat.name||'N/A', 
-            'Vị trí': loc.name||'N/A', 
-            'Số lượng': b.initial_quantity, 
-            'Sản lượng': b.yield_amount, 
-            'Chi Phí': b.total_cost||0, 
-            'Dự Thu': b.estimated_revenue||0, 
-            'Lợi Nhuận': (b.estimated_revenue||0)-(b.total_cost||0)
+        const cat = db.categories.find(c => c.id === b.category_id) || {};
+        const loc = db.locations.find(l => l.id === b.location_id) || {};
+        const row = {
+            'Mã Lô/Lứa': b.code,
+            'Giống/Loài': cat.name || 'N/A',
+            'Vị trí': loc.name || 'N/A',
+            'Số lượng': b.initial_quantity,
+            'Sản lượng': b.yield_amount || ''
         };
+        if (isOwner) {
+            row['Chi Phí'] = Number(b.total_cost || 0);
+            row['Dự Thu'] = Number(b.estimated_revenue || 0);
+            row['Lợi Nhuận'] = Number(b.estimated_revenue || 0) - Number(b.total_cost || 0);
+        }
+        return row;
     });
 }
 
 function exportReportExcel() {
+    if (typeof XLSX === 'undefined') return showToast('Thư viện Excel đang tải, thử lại sau 2 giây!', 'info');
+    const isOwner = db.currentRole === 'owner';
+    const isViewer = db.currentRole === 'viewer';
     const batchData = buildReportData();
-    
-    // XỬ LÝ SẮP XẾP TỒN KHO THEO YÊU CẦU VÀ ABC
+
     const invOrder = { 'seed': 1, 'fertilizer': 2, 'tool': 3, 'feed': 4 };
-    const sortedInventory = [...db.inventory].sort((a, b) => {
-        // 1. Sắp xếp theo loại
+    const sortedInventory = [...(db.inventory || [])].sort((a, b) => {
         const weightA = invOrder[a.category] || 99;
         const weightB = invOrder[b.category] || 99;
         if (weightA !== weightB) return weightA - weightB;
-        
-        // 2. Sắp xếp theo tên vật tư ABC
         return a.name.localeCompare(b.name, 'vi', { numeric: true, sensitivity: 'base' });
     });
 
-    const inventoryData = sortedInventory.map(i => ({
-        'Vật tư': i.name, 
-        'Danh mục': i.category === 'seed' ? 'Cây Giống' : i.category === 'fertilizer' ? 'Phân Bón & Thuốc' : i.category === 'tool' ? 'Dụng Cụ' : 'Thức Ăn', 
-        'Số lượng': i.quantity + ' ' + (i.unit||''), 
-        'Thành tiền': i.quantity * i.unit_price
-    }));
-    
-    const ledgerData = db.ledger.map(l => ({
-        'Ngày': formatDateStandard(l.date), 'Loại': l.type === 'expense' ? 'Khoản Chi' : 'Khoản Thu', 'Nội dung': l.category, 'Số tiền': l.type === 'expense' ? -l.amount : l.amount
-    }));
+    const inventoryData = isViewer ? [] : sortedInventory.map(i => {
+        const row = {
+            'Vật tư': i.name,
+            'Danh mục': i.category === 'seed' ? 'Cây Giống' : i.category === 'fertilizer' ? 'Phân Bón & Thuốc' : i.category === 'tool' ? 'Dụng Cụ' : 'Thức Ăn',
+            'Số lượng': i.quantity + ' ' + (i.unit || '')
+        };
+        if (isOwner) row['Thành tiền'] = Number(i.quantity || 0) * Number(i.unit_price || 0);
+        return row;
+    });
 
-    let sumCost = 0, sumRev = 0;
-    db.batches.forEach(b => { sumCost += Number(b.total_cost||0); sumRev += Number(b.estimated_revenue||0); });
-    db.ledger.forEach(l => { if (l.type === 'expense') sumCost += Number(l.amount); else sumRev += Number(l.amount); });
-    
-    const summaryData = [{'Tổng Chi Phí': sumCost, 'Tổng Doanh Thu': sumRev, 'Lợi Nhuận': sumRev - sumCost}];
+    const ledgerData = isOwner ? (db.ledger || []).map(l => ({
+        'Ngày': formatDateStandard(l.date),
+        'Loại': l.type === 'expense' ? 'Khoản Chi' : 'Khoản Thu',
+        'Nội dung': l.category,
+        'Số tiền': l.type === 'expense' ? -Number(l.amount || 0) : Number(l.amount || 0)
+    })) : [];
 
-    if(batchData.length===0 && inventoryData.length===0 && ledgerData.length===0) return showToast('Không có dữ liệu!','error');
-    
+    if (batchData.length === 0 && inventoryData.length === 0 && ledgerData.length === 0) {
+        return showToast('Không có dữ liệu!', 'error');
+    }
+
     const wb = XLSX.utils.book_new();
-    if(batchData.length > 0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(batchData), "Lô_Canh_Tac");
-    if(inventoryData.length > 0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(inventoryData), "Nha_Kho");
-    if(ledgerData.length > 0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ledgerData), "So_Quy");
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryData), "Tong_Hop");
+    if (batchData.length > 0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(batchData), "Lo_Canh_Tac");
+    if (inventoryData.length > 0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(inventoryData), "Nha_Kho");
+    if (isOwner && ledgerData.length > 0) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ledgerData), "So_Quy");
 
-    XLSX.writeFile(wb, `BaoCao_OngDucFarm_${getVNDateString()}.xlsx`); 
+    if (isOwner) {
+        let ledInc = 0, ledExp = 0, activeCost = 0, activeRev = 0;
+        (db.ledger || []).forEach(l => { if (l.type === 'expense') ledExp += Number(l.amount || 0); else ledInc += Number(l.amount || 0); });
+        (db.batches || []).filter(b => b.status !== 'harvested').forEach(b => {
+            activeCost += Number(b.total_cost || 0);
+            activeRev += Number(b.estimated_revenue || 0);
+        });
+        const summaryData = [
+            { 'Hạng Mục': 'Sổ Quỹ Thực Tế', 'Chi Phí / Thực Chi': ledExp, 'Doanh Thu / Thực Thu': ledInc, 'Chênh Lệch / Lợi Nhuận': ledInc - ledExp },
+            { 'Hạng Mục': 'Kế Hoạch Lô Đang Nuôi', 'Chi Phí / Thực Chi': activeCost, 'Doanh Thu / Thực Thu': activeRev, 'Chênh Lệch / Lợi Nhuận': activeRev - activeCost }
+        ];
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryData), "Tong_Hop");
+    }
+
+    XLSX.writeFile(wb, `BaoCao_OngDucFarm_${getVNDateString()}.xlsx`);
     closeModal('exportReportModal');
 }
 
-function exportReportPDF() { 
+function exportReportPDF() {
+    if (typeof html2pdf === 'undefined') return showToast('Thư viện PDF đang tải, thử lại sau 2 giây!', 'info');
     showToast('Đang tạo PDF...', 'info');
-    
+    const isOwner = db.currentRole === 'owner';
+    const isViewer = db.currentRole === 'viewer';
+
     let htmlContent = `<div style="font-family: Arial, sans-serif; padding: 20px;">`;
     htmlContent += `<h1 style="text-align: center; color: #064e3b; margin-bottom: 5px;">BÁO CÁO TỔNG HỢP ÔNG ĐỨC FARM</h1>`;
     htmlContent += `<p style="text-align: center; font-size: 12px; color: #64748b; margin-bottom: 20px;">Ngày xuất: ${getReportTimeString()}</p>`;
 
-    // Tổng hợp tài chính
-    let sumCost = 0, sumRev = 0;
-    db.batches.forEach(b => { sumCost += Number(b.total_cost||0); sumRev += Number(b.estimated_revenue||0); });
-    db.ledger.forEach(l => { if (l.type === 'expense') sumCost += Number(l.amount); else sumRev += Number(l.amount); });
-    
-    htmlContent += `<h2 style="font-size: 16px; color: #1e293b; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-top: 20px;">1. TỔNG QUAN TÀI CHÍNH</h2>`;
-    htmlContent += `<table style="width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 15px;">`;
-    htmlContent += `<tr style="background: #f1f5f9;"><th style="border: 1px solid #cbd5e1; padding: 8px;">Tổng Chi Phí</th><th style="border: 1px solid #cbd5e1; padding: 8px;">Tổng Doanh Thu</th><th style="border: 1px solid #cbd5e1; padding: 8px;">Lợi Nhuận</th></tr>`;
-    htmlContent += `<tr><td style="border: 1px solid #cbd5e1; padding: 8px; text-align: right; color: #e11d48; font-weight: bold;">${formatCurrency(sumCost)}</td><td style="border: 1px solid #cbd5e1; padding: 8px; text-align: right; color: #16a34a; font-weight: bold;">${formatCurrency(sumRev)}</td><td style="border: 1px solid #cbd5e1; padding: 8px; text-align: right; font-weight: bold;">${formatCurrency(sumRev - sumCost)}</td></tr>`;
-    htmlContent += `</table>`;
-
-    // Lô canh tác (Đã được sắp xếp tự động ở hàm buildReportData)
-    const batches = buildReportData();
-    if(batches.length > 0) {
-        htmlContent += `<h2 style="font-size: 16px; color: #1e293b; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-top: 20px;">2. DANH SÁCH LÔ CANH TÁC ĐANG NUÔI TRỒNG</h2>`;
+    if (isOwner) {
+        let ledInc = 0, ledExp = 0, activeCost = 0, activeRev = 0;
+        (db.ledger || []).forEach(l => { if (l.type === 'expense') ledExp += Number(l.amount || 0); else ledInc += Number(l.amount || 0); });
+        (db.batches || []).filter(b => b.status !== 'harvested').forEach(b => {
+            activeCost += Number(b.total_cost || 0);
+            activeRev += Number(b.estimated_revenue || 0);
+        });
+        htmlContent += `<h2 style="font-size: 15px; color: #1e293b; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-top: 16px;">1. TỔNG QUAN TÀI CHÍNH (TÁCH RÕ THỰC TẾ & KẾ HOẠCH)</h2>`;
         htmlContent += `<table style="width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 15px;">`;
-        htmlContent += `<tr style="background: #f8fafc;"><th style="border: 1px solid #e2e8f0; padding: 6px;">Mã Lô</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Giống</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Vị trí</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Số Lượng</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Chi Phí</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Dự Thu</th></tr>`;
+        htmlContent += `<tr style="background: #f1f5f9;"><th style="border: 1px solid #cbd5e1; padding: 7px;">Hạng Mục</th><th style="border: 1px solid #cbd5e1; padding: 7px;">Chi Phí / Thực Chi</th><th style="border: 1px solid #cbd5e1; padding: 7px;">Doanh Thu / Thực Thu</th><th style="border: 1px solid #cbd5e1; padding: 7px;">Lãi / Lỗ</th></tr>`;
+        htmlContent += `<tr><td style="border: 1px solid #cbd5e1; padding: 7px; font-weight: bold;">Dòng Tiền Thực Tế (Sổ Quỹ)</td><td style="border: 1px solid #cbd5e1; padding: 7px; text-align: right; color: #e11d48; font-weight: bold;">${formatCurrency(ledExp)}</td><td style="border: 1px solid #cbd5e1; padding: 7px; text-align: right; color: #16a34a; font-weight: bold;">${formatCurrency(ledInc)}</td><td style="border: 1px solid #cbd5e1; padding: 7px; text-align: right; font-weight: bold;">${formatCurrency(ledInc - ledExp)}</td></tr>`;
+        htmlContent += `<tr><td style="border: 1px solid #cbd5e1; padding: 7px; font-weight: bold;">Kế Hoạch Lô Đang Nuôi</td><td style="border: 1px solid #cbd5e1; padding: 7px; text-align: right; color: #e11d48; font-weight: bold;">${formatCurrency(activeCost)}</td><td style="border: 1px solid #cbd5e1; padding: 7px; text-align: right; color: #16a34a; font-weight: bold;">${formatCurrency(activeRev)}</td><td style="border: 1px solid #cbd5e1; padding: 7px; text-align: right; font-weight: bold;">${formatCurrency(activeRev - activeCost)}</td></tr>`;
+        htmlContent += `</table>`;
+    }
+
+    const batches = buildReportData();
+    if (batches.length > 0) {
+        htmlContent += `<h2 style="font-size: 15px; color: #1e293b; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-top: 16px;">DANH SÁCH LÔ CANH TÁC ĐANG NUÔI TRỒNG</h2>`;
+        htmlContent += `<table style="width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 15px;">`;
+        htmlContent += `<tr style="background: #f8fafc;"><th style="border: 1px solid #e2e8f0; padding: 6px;">Mã Lô</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Giống</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Vị trí</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Số Lượng</th>${isOwner ? '<th style="border: 1px solid #e2e8f0; padding: 6px;">Chi Phí</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Dự Thu</th>' : ''}</tr>`;
         batches.forEach(b => {
-            htmlContent += `<tr><td style="border: 1px solid #e2e8f0; padding: 6px; font-weight: bold;">${b['Mã Lô/Lứa']}</td><td style="border: 1px solid #e2e8f0; padding: 6px;">${b['Giống/Loài']}</td><td style="border: 1px solid #e2e8f0; padding: 6px;">${b['Vị trí']}</td><td style="border: 1px solid #e2e8f0; padding: 6px; text-align: center;">${formatNumber(b['Số lượng'])}</td><td style="border: 1px solid #e2e8f0; padding: 6px; text-align: right; color: #e11d48;">${formatNumber(b['Chi Phí'])}</td><td style="border: 1px solid #e2e8f0; padding: 6px; text-align: right; color: #16a34a;">${formatNumber(b['Dự Thu'])}</td></tr>`;
+            htmlContent += `<tr><td style="border: 1px solid #e2e8f0; padding: 6px; font-weight: bold;">${escapeHtmlText(b['Mã Lô/Lứa'])}</td><td style="border: 1px solid #e2e8f0; padding: 6px;">${escapeHtmlText(b['Giống/Loài'])}</td><td style="border: 1px solid #e2e8f0; padding: 6px;">${escapeHtmlText(b['Vị trí'])}</td><td style="border: 1px solid #e2e8f0; padding: 6px; text-align: center;">${formatNumber(b['Số lượng'])}</td>${isOwner ? `<td style="border: 1px solid #e2e8f0; padding: 6px; text-align: right; color: #e11d48;">${formatNumber(b['Chi Phí'])}</td><td style="border: 1px solid #e2e8f0; padding: 6px; text-align: right; color: #16a34a;">${formatNumber(b['Dự Thu'])}</td>` : ''}</tr>`;
         });
         htmlContent += `</table>`;
     }
 
-    // Nhà kho
-    if(db.inventory && db.inventory.length > 0) {
-        // XỬ LÝ SẮP XẾP TỒN KHO THEO YÊU CẦU VÀ ABC TRƯỚC KHI RENDER HTML
+    if (!isViewer && db.inventory && db.inventory.length > 0) {
         const invOrder = { 'seed': 1, 'fertilizer': 2, 'tool': 3, 'feed': 4 };
         const sortedInventory = [...db.inventory].sort((a, b) => {
             const weightA = invOrder[a.category] || 99;
@@ -2001,48 +2177,43 @@ function exportReportPDF() {
             if (weightA !== weightB) return weightA - weightB;
             return a.name.localeCompare(b.name, 'vi', { numeric: true, sensitivity: 'base' });
         });
-
-        htmlContent += `<h2 style="font-size: 16px; color: #1e293b; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-top: 20px;">3. TỒN KHO VẬT TƯ</h2>`;
+        htmlContent += `<h2 style="font-size: 15px; color: #1e293b; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-top: 16px;">TỒN KHO VẬT TƯ</h2>`;
         htmlContent += `<table style="width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 15px;">`;
-        htmlContent += `<tr style="background: #f8fafc;"><th style="border: 1px solid #e2e8f0; padding: 6px;">Tên Vật Tư</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Số Lượng</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Tổng Tiền</th></tr>`;
+        htmlContent += `<tr style="background: #f8fafc;"><th style="border: 1px solid #e2e8f0; padding: 6px;">Tên Vật Tư</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Số Lượng</th>${isOwner ? '<th style="border: 1px solid #e2e8f0; padding: 6px;">Tổng Tiền</th>' : ''}</tr>`;
         sortedInventory.forEach(i => {
-            htmlContent += `<tr><td style="border: 1px solid #e2e8f0; padding: 6px;">${i.name}</td><td style="border: 1px solid #e2e8f0; padding: 6px; text-align: center;">${i.quantity} ${i.unit||''}</td><td style="border: 1px solid #e2e8f0; padding: 6px; text-align: right;">${formatNumber(i.quantity * i.unit_price)}</td></tr>`;
+            htmlContent += `<tr><td style="border: 1px solid #e2e8f0; padding: 6px;">${escapeHtmlText(i.name)}</td><td style="border: 1px solid #e2e8f0; padding: 6px; text-align: center;">${i.quantity} ${escapeHtmlText(i.unit || '')}</td>${isOwner ? `<td style="border: 1px solid #e2e8f0; padding: 6px; text-align: right;">${formatNumber(Number(i.quantity || 0) * Number(i.unit_price || 0))}</td>` : ''}</tr>`;
         });
         htmlContent += `</table>`;
     }
 
-    // Sổ quỹ
-    if(db.ledger && db.ledger.length > 0) {
-         htmlContent += `<h2 style="font-size: 16px; color: #1e293b; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-top: 20px;">4. SỔ QUỸ THU CHI</h2>`;
+    if (isOwner && db.ledger && db.ledger.length > 0) {
+        htmlContent += `<h2 style="font-size: 15px; color: #1e293b; border-bottom: 2px solid #e2e8f0; padding-bottom: 5px; margin-top: 16px;">SỔ QUỸ THU CHI</h2>`;
         htmlContent += `<table style="width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 15px;">`;
         htmlContent += `<tr style="background: #f8fafc;"><th style="border: 1px solid #e2e8f0; padding: 6px;">Ngày</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Hạng Mục</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Khoản Chi</th><th style="border: 1px solid #e2e8f0; padding: 6px;">Khoản Thu</th></tr>`;
-        db.ledger.slice().sort((a,b)=>new Date(a.date)-new Date(b.date)).forEach(l => {
+        db.ledger.slice().sort((a, b) => new Date(a.date) - new Date(b.date)).forEach(l => {
             const isExp = l.type === 'expense';
-            htmlContent += `<tr><td style="border: 1px solid #e2e8f0; padding: 6px;">${formatDateStandard(l.date)}</td><td style="border: 1px solid #e2e8f0; padding: 6px;">${l.category}</td><td style="border: 1px solid #e2e8f0; padding: 6px; text-align: right; color: #e11d48;">${isExp ? formatNumber(l.amount) : ''}</td><td style="border: 1px solid #e2e8f0; padding: 6px; text-align: right; color: #16a34a;">${!isExp ? formatNumber(l.amount) : ''}</td></tr>`;
+            htmlContent += `<tr><td style="border: 1px solid #e2e8f0; padding: 6px;">${formatDateStandard(l.date)}</td><td style="border: 1px solid #e2e8f0; padding: 6px;">${escapeHtmlText(l.category)}</td><td style="border: 1px solid #e2e8f0; padding: 6px; text-align: right; color: #e11d48;">${isExp ? formatNumber(l.amount) : ''}</td><td style="border: 1px solid #e2e8f0; padding: 6px; text-align: right; color: #16a34a;">${!isExp ? formatNumber(l.amount) : ''}</td></tr>`;
         });
         htmlContent += `</table>`;
     }
 
     htmlContent += `</div>`;
 
-    // Tạo div tạm để chứa HTML
     const tempDiv = document.createElement('div');
     tempDiv.innerHTML = htmlContent;
     document.body.appendChild(tempDiv);
-    
-    // Cấu hình html2pdf
+
     const opt = {
-        margin:       10,
-        filename:     `BaoCao_OngDucFarm_${getVNDateString()}.pdf`,
-        image:        { type: 'jpeg', quality: 0.98 },
-        html2canvas:  { scale: 2 },
-        jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        margin: 10,
+        filename: `BaoCao_OngDucFarm_${getVNDateString()}.pdf`,
+        image: { type: 'jpeg', quality: 0.98 },
+        html2canvas: { scale: 2 },
+        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
     };
 
-    // Xuất PDF
     html2pdf().set(opt).from(tempDiv).save().then(() => {
         document.body.removeChild(tempDiv);
-        closeModal('exportReportModal'); 
+        closeModal('exportReportModal');
         showToast('Đã lưu PDF!', 'success');
     }).catch(err => {
         console.error("Lỗi xuất PDF: ", err);
@@ -2050,30 +2221,15 @@ function exportReportPDF() {
         showToast('Lỗi khi tạo PDF!', 'error');
     });
 }
-function openDriveConfigModal() { document.getElementById('googleDriveUrlInput').value=googleDriveScriptUrl; openModal('driveConfigModal'); }
+function openDriveConfigModal() { if (db.currentRole !== 'owner') return showToast('Chỉ Chủ trang trại mới có quyền!', 'error'); document.getElementById('googleDriveUrlInput').value=googleDriveScriptUrl; openModal('driveConfigModal'); }
 function saveDriveConfig() { googleDriveScriptUrl = document.getElementById('googleDriveUrlInput').value; localStorage.setItem('ongducfarm_drive_url', googleDriveScriptUrl); closeModal('driveConfigModal'); showToast('Đã lưu cấu hình!'); }
 
 function openImageLightbox(src, cap) { document.getElementById('lightboxImage').src=src; document.getElementById('lightboxCaption').innerHTML=cap; openModal('imageLightboxModal'); }
 
-// HÀM MỞ MODAL VÀ XỬ LÝ QUÊN MẬT KHẨU BẰNG SUPABASE
-function openForgotPasswordModal() { openModal('forgotPasswordModal'); }
-async function handleForgotPassword() {
-    const email = document.getElementById('forgotEmailInput').value.trim();
-    if (!email) return showToast('Vui lòng nhập email tài khoản!', 'error');
-    if (!supabaseClient) return showToast('Lỗi cấu hình Supabase Client!', 'error');
-    
-    const { data, error } = await supabaseClient.auth.resetPasswordForEmail(email);
-    
-    if (error) {
-        showToast('Lỗi gửi email: ' + error.message, 'error');
-    } else {
-        closeModal('forgotPasswordModal'); 
-        showToast('Link khôi phục đã được gửi vào email của bạn!', 'success');
-        document.getElementById('forgotEmailInput').value = ''; // Reset form
-    }
-}
+
 
 function downloadBackupJSON() {
+    if (db.currentRole !== 'owner') return showToast('Chỉ Chủ trang trại mới có quyền sao lưu!', 'error');
     const d = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(db));
     const a = document.createElement('a'); a.href = d; a.download = 'Backup_OngDucFarm.json'; document.body.appendChild(a); a.click(); a.remove(); showToast('Tải xuống bản sao lưu thành công!');
 }
@@ -2249,8 +2405,9 @@ function renderLedger() {
     tfoot.innerHTML = `<tr><td colspan="3" class="p-4 font-black">TỔNG KẾT QUỸ CHUNG:</td><td class="p-4 text-right font-black"><span class="text-emerald-600">+${formatCurrency(totalInc)}</span><br><span class="text-rose-600">-${formatCurrency(totalExp)}</span></td><td></td></tr>`;
 }
 function openAddLedgerModal() { document.getElementById('ledgerForm').reset(); document.getElementById('ledgerDateInput').value=getVNDateString(); openModal('ledgerModal'); }
-async function handleSaveLedger(e) { 
-    e.preventDefault(); 
+async function handleSaveLedger(e) {
+    e.preventDefault();
+    if (db.currentRole !== 'owner') return showToast('Chỉ Chủ trang trại mới có quyền!', 'error'); 
     const newLedger = { id: 'leg-'+Date.now(), type: document.getElementById('ledgerTypeSelect').value, date: document.getElementById('ledgerDateInput').value, category: document.getElementById('ledgerCategoryInput').value, amount: Number(document.getElementById('ledgerAmountInput').value), notes: document.getElementById('ledgerNotesInput').value };
     db.ledger = db.ledger || []; db.ledger.push(newLedger); saveLocalState(); closeModal('ledgerModal'); renderLedger(); renderDashboard(); if(typeof renderCashflow === "function") renderCashflow(); showToast('Đã lưu giao dịch!'); 
 
@@ -2279,8 +2436,10 @@ function filterInventoryTab(category) {
 }
 function renderInventory() {
     const tbody = document.getElementById('inventoryTableBody'); if(!tbody) return;
-    let items = db.inventory;
-    if (db.inventoryFilter !== 'all') items = db.inventory.filter(i => i.category === db.inventoryFilter);
+    const kw = (document.getElementById('inventorySearchInput')?.value || '').trim().toLowerCase();
+    let items = db.inventory || [];
+    if (db.inventoryFilter !== 'all') items = items.filter(i => i.category === db.inventoryFilter);
+    if (kw) items = items.filter(i => `${i.name || ''} ${i.notes || ''} ${i.unit || ''}`.toLowerCase().includes(kw));
     let sum = 0;
     if(items.length === 0) {
         tbody.innerHTML = '<tr><td colspan="6" class="p-4 text-center">Chưa có vật tư nào trong danh mục này.</td></tr>';
@@ -2323,8 +2482,9 @@ function editInventoryItem(id) {
     document.getElementById('inventoryModalTitle').innerHTML = '<i class="fa-solid fa-warehouse text-teal-600 mr-2"></i><span>Sửa Thông Tin Vật Tư</span>';
     openModal('inventoryModal');
 }
-async function handleSaveInventory(e) { 
-    e.preventDefault(); 
+async function handleSaveInventory(e) {
+    e.preventDefault();
+    if (db.currentRole === 'viewer') return showToast('Không có quyền chỉnh sửa kho!', 'error'); 
     const id = document.getElementById('invEditIdInput').value;
     const itemData = {
         name: document.getElementById('invNameInput').value, 
@@ -2346,7 +2506,8 @@ async function handleSaveInventory(e) {
     saveLocalState(); closeModal('inventoryModal'); renderInventory(); renderDashboard(); 
     showToast('Lưu vật tư thành công!');
 }
-async function deleteInventoryItem(id) { 
+async function deleteInventoryItem(id) {
+    if (db.currentRole === 'viewer') return showToast('Không có quyền xóa kho!', 'error');
     showConfirmModal('Xóa Vật Tư', 'Bạn có chắc chắn muốn xóa?', async () => {
         db.inventory=db.inventory.filter(i=>i.id!==id); 
         saveLocalState(); renderInventory(); renderDashboard(); 
@@ -2431,8 +2592,10 @@ function renderCashflowTable() {
 // ==========================================
 // TÍNH NĂNG TRỢ LÝ AI GEMINI THÔNG MINH (CHATBOT CÓ CLOUD SIDEBAR)
 // ==========================================
+// Gắn URL Edge Function Supabase vào AI_PROXY_URL khi hoàn tất Giai đoạn 3 (rồi xóa _kMask đi để bảo mật tuyệt đối)
+const AI_PROXY_URL = ''; // VD: 'https://ujqkqopzztpmmahhncfv.supabase.co/functions/v1/gemini-farm-ai'
 const _kMask = '=cWSvVEMwYDTVBnSqBFNt1iSQBne0k2XYJDW1YVe4EUL2NnelJVezp0STJnS24kU4IWQuEVQ';
-let geminiApiKey = atob(_kMask.split('').reverse().join(''));
+let geminiApiKey = AI_PROXY_URL ? '' : atob(_kMask.split('').reverse().join(''));
 let aiChatHistory = []; // Lưu trữ lịch sử trò chuyện cục bộ cho phiên hiện tại
 let isAiSidebarOpen = false;
 let currentAiSessionId = 'session-' + Date.now(); // Biến mới để quản lý Phiên
@@ -2825,7 +2988,7 @@ function sendQuickPrompt(prompt) {
 async function handleSendChatMessage(e) {
     if (e) e.preventDefault();
     
-    if (!geminiApiKey) {
+    if (!AI_PROXY_URL && !geminiApiKey) {
         return showToast('Vui lòng gắn API Key vào Code trước khi sử dụng!', 'error');
     }
 
@@ -2856,14 +3019,27 @@ async function handleSendChatMessage(e) {
     };
 
     try {
-        const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'x-goog-api-key': geminiApiKey
-            },
-            body: JSON.stringify(payload)
-        });
+        let response;
+        if (AI_PROXY_URL) {
+            const { data: { session } } = await supabaseClient.auth.getSession();
+            response = await fetch(AI_PROXY_URL, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': session?.access_token ? `Bearer ${session.access_token}` : ''
+                },
+                body: JSON.stringify(payload)
+            });
+        } else {
+            response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-goog-api-key': geminiApiKey
+                },
+                body: JSON.stringify(payload)
+            });
+        }
         const data = await response.json();
         
         if (!response.ok) throw new Error(data.error?.message || "Lỗi máy chủ Google");

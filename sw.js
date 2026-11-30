@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ongducfarm-v2';
+const CACHE_NAME = 'ongducfarm-v3';
 const CORE_ASSETS = ['./', './index.html', './styles.css', './app.js'];
 
 self.addEventListener('install', event => {
