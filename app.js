@@ -2593,8 +2593,8 @@ function renderCashflowTable() {
 // TÍNH NĂNG TRỢ LÝ AI GEMINI THÔNG MINH (CHATBOT CÓ CLOUD SIDEBAR)
 // ==========================================
 // Gắn URL Edge Function Supabase vào AI_PROXY_URL khi hoàn tất Giai đoạn 3 (rồi xóa _kMask đi để bảo mật tuyệt đối)
-const AI_PROXY_URL = ''; // VD: 'https://ongducfarm.supabase.co/functions/v1/gemini-farm-ai'
-let geminiApiKey = AI_PROXY_URL ? '' : atob(_kMask.split('').reverse().join(''));
+const AI_PROXY_URL = 'https://ujqkqopzztpmmahhncfv.supabase.co/functions/v1/gemini-farm-ai';
+let geminiApiKey = '';
 let aiChatHistory = []; // Lưu trữ lịch sử trò chuyện cục bộ cho phiên hiện tại
 let isAiSidebarOpen = false;
 let currentAiSessionId = 'session-' + Date.now(); // Biến mới để quản lý Phiên
@@ -3030,15 +3030,15 @@ async function handleSendChatMessage(e) {
                 body: JSON.stringify(payload)
             });
         } else {
-            response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+            response = await fetch(AI_PROXY_URL, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'x-goog-api-key': geminiApiKey
+                    'apikey': SUPABASE_KEY,
+                    'Authorization': session?.access_token ? `Bearer ${session.access_token}` : ''
                 },
                 body: JSON.stringify(payload)
             });
-        }
         const data = await response.json();
         
         if (!response.ok) throw new Error(data.error?.message || "Lỗi máy chủ Google");
