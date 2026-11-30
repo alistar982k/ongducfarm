@@ -2593,8 +2593,7 @@ function renderCashflowTable() {
 // TÍNH NĂNG TRỢ LÝ AI GEMINI THÔNG MINH (CHATBOT CÓ CLOUD SIDEBAR)
 // ==========================================
 // Gắn URL Edge Function Supabase vào AI_PROXY_URL khi hoàn tất Giai đoạn 3 (rồi xóa _kMask đi để bảo mật tuyệt đối)
-const AI_PROXY_URL = ''; // VD: 'https://ujqkqopzztpmmahhncfv.supabase.co/functions/v1/gemini-farm-ai'
-const _kMask = '=cWSvVEMwYDTVBnSqBFNt1iSQBne0k2XYJDW1YVe4EUL2NnelJVezp0STJnS24kU4IWQuEVQ';
+const AI_PROXY_URL = ''; // VD: 'https://ongducfarm.supabase.co/functions/v1/gemini-farm-ai'
 let geminiApiKey = AI_PROXY_URL ? '' : atob(_kMask.split('').reverse().join(''));
 let aiChatHistory = []; // Lưu trữ lịch sử trò chuyện cục bộ cho phiên hiện tại
 let isAiSidebarOpen = false;
