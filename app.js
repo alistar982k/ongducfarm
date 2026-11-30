@@ -3043,8 +3043,14 @@ async function handleSendChatMessage(e) {
     const systemPrompt = `Bạn là Trợ lý AI Vận hành cấp cao tại Ông Đức Farm. Giọng điệu chuyên nghiệp, thân thiện, ngắn gọn, xưng hô là "Tôi" và gọi người dùng là "Sếp" hoặc "Bạn". Hãy đọc DỮ LIỆU NÔNG TRẠI THỰC TẾ dưới đây làm bối cảnh để trả lời câu hỏi của người dùng. Nếu họ hỏi báo cáo chung, hãy tổng hợp số liệu đó. Nếu họ hỏi ngoài lề (không liên quan nông nghiệp), khéo léo nhắc họ quay lại công việc. \n\n${farmContext}`;
 
     const payload = {
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: aiChatHistory
+        systemInstruction: {
+            parts: [{ text: systemPrompt + '\nLưu ý: Trả lời ngắn gọn, gạch đầu dòng súc tích, tối đa 500 từ.' }]
+        },
+        contents: aiChatHistory.slice(-8),
+        generationConfig: {
+            maxOutputTokens: 2048,
+            temperature: 0.7
+        }
     };
 
     try {
