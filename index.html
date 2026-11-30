@@ -428,7 +428,6 @@
             </section>
 
             <!-- VIEW: NHẬT KÝ ĐỒNG BỘ ẢNH THỰC ĐỊA -->
-            <!-- VIEW: NHẬT KÝ ĐỒNG BỘ ẢNH THỰC ĐỊA -->
             <section id="view-logs" class="content-view hidden space-y-6">
                 <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
                     <div>
@@ -436,11 +435,9 @@
                             <i class="fa-solid fa-book-open text-purple-600"></i>
                             <span>Nhật Ký Thực Địa & Chụp Ảnh</span>
                         </h2>
-                        <p class="text-xs text-slate-500 mt-1">Ghi nhận thông số đo đạc, chụp ảnh từ Camera điện thoại / Webcam (tự động dọn bản ghi từ ngày thứ 30)</p>
+                        <p class="text-xs text-slate-500 mt-1">Ghi nhận thông số đo đạc, chụp ảnh từ Camera điện thoại / Webcam </p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
-                        <button onclick="autoCleanupOldLogs(true)" class="owner-only px-3.5 py-2.5 bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 border border-slate-200 font-bold rounded-xl text-xs transition flex items-center space-x-1.5" title="Kiểm tra và xóa ngay các nhật ký từ 30 ngày trở lên">
-                            <i class="fa-solid fa-broom"></i><span>Dọn Nhật Ký Cũ</span>
                         </button>
                         <button onclick="openAddLogModal()" class="viewer-hide px-4 py-2.5 bg-purple-700 hover:bg-purple-600 text-white font-bold rounded-xl text-xs transition shadow-sm flex items-center space-x-1.5">
                             <i class="fa-solid fa-camera"></i><span>+ Ghi Nhật Ký</span>
@@ -770,9 +767,6 @@
             <!-- CONTAINER CHÍNH CHỨA SIDEBAR & CHAT WINDOW -->
             <div class="flex flex-1 overflow-hidden relative min-h-0">
                 
-                <!-- LỚP NỀN MỜ ĐỂ CHẠM RA NGOÀI ĐÓNG SIDEBAR TRÊN MOBILE -->
-                <div id="aiSidebarBackdrop" onclick="toggleAiHistorySidebar(false)" class="hidden absolute inset-0 bg-slate-900/50 backdrop-blur-[1px] z-20 transition-opacity"></div>
-
                 <!-- LỚP NỀN MỜ CHỈ HIỆN TRÊN MOBILE/TABLET -->
                 <div id="aiSidebarBackdrop" onclick="toggleAiHistorySidebar(false)" class="hidden lg:hidden absolute inset-0 bg-slate-900/50 backdrop-blur-[1px] z-20 transition-opacity"></div>
 
@@ -1213,7 +1207,7 @@
                 <input type="number" id="locAreaInput" placeholder="VD: 500" class="border border-slate-200 bg-slate-50 w-full mb-4 p-2.5 rounded-xl">
                 <div class="flex justify-end space-x-2">
                     <button type="button" onclick="closeModal('locationModal')" class="bg-slate-100 px-4 py-2 rounded-xl font-bold">Hủy</button>
-                    <button type="submit" class="bg-amber-50 text-white px-4 py-2 rounded-xl font-bold">Lưu</button>
+                    <button type="submit" class="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-xl font-bold">Lưu</button>
                 </div>
             </form>
         </div>
@@ -1223,7 +1217,7 @@
     <div id="userModal" class="fixed inset-0 bg-slate-900/60 z-50 hidden flex items-center justify-center p-4">
         <div class="bg-white w-full max-w-md rounded-3xl p-6 text-xs shadow-2xl">
             <h3 class="font-bold mb-3 text-sm" id="userModalTitle">Cấp Tài Khoản Mới</h3>
-            <p class="text-[10px] text-amber-600 mb-3 font-bold bg-amber-50 p-2 rounded-lg border border-amber-200"><i class="fa-solid fa-triangle-exclamation"></i> Lưu ý: Bạn cần tạo tài khoản Email/Password này trong Supabase Authentication Dashboard trước để họ có thể đăng nhập.</p>
+            <p class="text-[10px] text-emerald-700 mb-3 font-bold bg-emerald-50 p-2 rounded-lg border border-emerald-200"><i class="fa-solid fa-circle-info"></i> Lưu ý: Nhập Email của bạn vào đây.</p>
             <form id="userForm" onsubmit="handleSaveUser(event)">
                 <input type="hidden" id="userEditIdInput">
                 <input type="text" id="userNameInput" placeholder="Họ & Tên nhân viên" required class="border border-slate-200 bg-slate-50 w-full mb-2 p-2.5 rounded-xl">
@@ -1424,8 +1418,12 @@
                     let query = supabaseClient.from(table).select('*');
                     if (table === 'chat_sessions') {
                         query = query.order('created_at', { ascending: false }).limit(500);
-                    } else if (['logs', 'harvests', 'tasks', 'ledger'].includes(table)) {
-                        query = query.limit(200);
+                    } else if (table === 'logs') {
+                        query = query.order('log_date', { ascending: false }).limit(200);
+                    } else if (table === 'harvests') {
+                        query = query.order('harvest_date', { ascending: false }).limit(200);
+                    } else if (table === 'tasks' || table === 'ledger') {
+                        query = query.order('date', { ascending: false }).limit(200);
                     }
                     const { data, error } = await query;
                     if (!error && data) {
@@ -1668,8 +1666,7 @@
             
             // Kéo dữ liệu sau khi Auth thành công
             await syncAllFromCloud();
-            // Tự động dọn nhật ký thực địa đã đủ 30 ngày
-            await autoCleanupOldLogs(false);
+
         }
 
         function switchRole(r) {
@@ -1713,6 +1710,7 @@
             window.scrollTo({ top: 0 });
             if(v==='dashboard') renderDashboard();
             if(v==='harvest') renderHarvests();
+            if(v==='weather') loadWeatherData();
         }
 
         function renderAllViews() {
@@ -1731,7 +1729,11 @@
             document.getElementById('statLogCount').innerText = db.logs.length;
 
             let batchCost = 0, batchRev = 0, ledgerExp = 0, ledgerInc = 0;
-            db.batches.forEach(b => { batchCost+=Number(b.total_cost||0); batchRev+=Number(b.estimated_revenue||0); });
+            db.batches.forEach(b => {
+                batchCost += Number(b.total_cost || 0);
+                // Chỉ tính dự thu cho lô chưa thu hoạch toàn bộ (lô đã thu đã tính ở db.harvests)
+                if (b.status !== 'harvested') batchRev += Number(b.estimated_revenue || 0);
+            });
             (db.harvests || []).forEach(h => { batchRev+=Number(h.revenue||0); });
             db.ledger.forEach(l => { if(l.type==='expense') ledgerExp+=Number(l.amount); else ledgerInc+=Number(l.amount); });
 
@@ -1760,7 +1762,8 @@
 
             let cropP=0, lsP=0, aquaP=0;
             db.batches.forEach(b => {
-                let p = Number(b.estimated_revenue||0) - Number(b.total_cost||0);
+                let estRev = b.status === 'harvested' ? 0 : Number(b.estimated_revenue || 0);
+                let p = estRev - Number(b.total_cost || 0);
                 if(b.domain==='crop') cropP+=p; else if(b.domain==='livestock') lsP+=p; else aquaP+=p;
             });
             (db.harvests || []).forEach(h => {
@@ -2295,10 +2298,7 @@
                             </div>
                         </div>`;
                 }
-                const daysLeft = LOG_RETENTION_DAYS - getLogAgeDays(l.log_date);
-                const expiryBadge = daysLeft <= 5
-                    ? `<span class="px-1.5 py-0.5 bg-rose-50 text-rose-600 border border-rose-200 rounded text-[9px] font-bold">Xóa sau ${Math.max(daysLeft, 0)} ngày</span>`
-                    : '';
+                const expiryBadge = '';
                 return `
                     <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm space-y-2 text-xs">
                         <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
@@ -2757,6 +2757,20 @@
             submitBtn.disabled = false;
             submitBtn.innerText = "Lưu Nhật Ký";
             closeModal('logModal'); renderLogs(); renderDashboard(); renderInventory(); renderCrops(); renderLivestock(); renderAquaculture(); showToast('Đã lưu nhật ký!');
+        }
+
+        function deleteLog(id) {
+            showConfirmModal('Xóa Nhật Ký', 'Bạn chắc chắn muốn xóa bản ghi này?', async () => {
+                db.logs = db.logs.filter(x => x.id !== id);
+                saveLocalState();
+                renderLogs();
+                renderDashboard();
+                showToast('Đã xóa nhật ký!');
+                if (supabaseClient) {
+                    const { error } = await supabaseClient.from('logs').delete().eq('id', id);
+                    if (error) console.error('Lỗi Supabase Delete Log:', error);
+                }
+            });
         }
 
         // ==========================================
@@ -3382,14 +3396,38 @@
             const locKey = document.getElementById('weatherLocationSelect')?.value || 'tayninh';
             const targetLoc = provinceList.find(p => p.id === locKey) || provinceList.find(p => p.id === 'tayninh');
             document.getElementById('w-city-display').innerText = targetLoc.name;
+            document.getElementById('w-desc').innerText = 'Đang cập nhật dữ liệu...';
             try {
                 const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${targetLoc.lat}&longitude=${targetLoc.lon}&current=temperature_2m,relative_humidity_2m,rain,wind_speed_10m&timezone=Asia%2FBangkok`);
                 const data = await res.json();
-                document.getElementById('w-temp').innerText = Math.round(data.current.temperature_2m);
-                document.getElementById('w-humidity').innerText = `${data.current.relative_humidity_2m} %`;
-                document.getElementById('w-rain').innerText = `${data.current.rain} mm`;
-                document.getElementById('w-wind').innerText = `${data.current.wind_speed_10m} km/h`;
-            } catch (e) {}
+                const temp = Math.round(data.current.temperature_2m);
+                const hum = data.current.relative_humidity_2m;
+                const rain = data.current.rain;
+                const wind = data.current.wind_speed_10m;
+
+                document.getElementById('w-temp').innerText = temp;
+                document.getElementById('w-humidity').innerText = `${hum} %`;
+                document.getElementById('w-rain').innerText = `${rain} mm`;
+                document.getElementById('w-wind').innerText = `${wind} km/h`;
+
+                const iconEl = document.getElementById('w-icon');
+                const descEl = document.getElementById('w-desc');
+                if (rain > 0) {
+                    iconEl.className = 'fa-solid fa-cloud-showers-heavy text-4xl text-sky-300';
+                    descEl.innerText = 'Đang có mưa — lưu ý thoát nước và phòng nấm bệnh.';
+                } else if (hum >= 80) {
+                    iconEl.className = 'fa-solid fa-cloud-sun text-4xl text-amber-200';
+                    descEl.innerText = 'Độ ẩm cao, trời râm mát — theo dõi nấm lá/rễ.';
+                } else if (temp >= 34) {
+                    iconEl.className = 'fa-solid fa-temperature-high text-4xl text-rose-300';
+                    descEl.innerText = 'Nắng nóng — nên tăng cường tưới và che mát chuồng trại.';
+                } else {
+                    iconEl.className = 'fa-solid fa-sun text-4xl text-amber-300';
+                    descEl.innerText = 'Thời tiết ổn định, thuận lợi cho canh tác.';
+                }
+            } catch (e) {
+                document.getElementById('w-desc').innerText = 'Không thể kết nối trạm thời tiết. Vui lòng thử lại.';
+            }
         }
         
         function renderTasks() {
