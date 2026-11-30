@@ -165,12 +165,6 @@ async function bootFarmApp() {
     }
 }
 
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', bootFarmApp);
-} else {
-    bootFarmApp();
-}
-
 let lastCloudDataSignature = '';
 let isSyncingCloud = false;
 
@@ -3143,4 +3137,8 @@ document.addEventListener('input', function (e) {
     }
 }, false);
 
-    
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootFarmApp);
+} else {
+    bootFarmApp();
+}
