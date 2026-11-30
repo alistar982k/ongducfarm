@@ -97,58 +97,79 @@ function formatDateStandard(dStr) {
 
 let isAuthProcessing = false;
 
-window.onload = async function() {
-    loadLocalState();
-    populateWeatherDropdown();
+let hasBootedFarmApp = false;
 
-    // Báo lỗi ngay nếu Google/Supabase trả về lỗi trên thanh URL
-    const urlParams = new URLSearchParams(window.location.search);
-    const hashParams = new URLSearchParams(window.location.hash.replace('#', ''));
-    const authError = urlParams.get('error_description') || hashParams.get('error_description');
-    if (authError) {
-        showToast('Lỗi đăng nhập Google: ' + decodeURIComponent(authError), 'error');
-    }
+async function bootFarmApp() {
+    if (hasBootedFarmApp) return;
+    hasBootedFarmApp = true;
 
-    initAuthListener();
-    initGoogleSignInButton(); // Gọi vẽ nút Google ngay lập tức
-    
-    if (supabaseClient) {
-        setInterval(() => {
-            // Chỉ đồng bộ ngầm khi màn hình đang mở và có mạng
-            if (db.currentUser && !document.hidden && navigator.onLine) {
-                syncAllFromCloud(false);
-            }
-        }, 30000);
-
-        // Khi mở lại ứng dụng trên điện thoại, tự đồng bộ ngay 1 lần
-        document.addEventListener('visibilitychange', () => {
-            if (!document.hidden && db.currentUser && navigator.onLine) {
-                syncAllFromCloud(false);
-            }
-        });
-    }
-
-    // Theo dõi trạng thái sóng 4G / Internet ngoài vườn
-    const updateNetworkBanner = () => {
-        const banner = document.getElementById('offlineBanner');
-        if (!banner) return;
-        if (navigator.onLine) {
-            banner.classList.add('hidden');
-        } else {
-            banner.classList.remove('hidden');
+    try {
+        if (!supabaseClient && window.supabase && typeof window.supabase.createClient === 'function') {
+            supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
         }
-    };
-    window.addEventListener('online', () => {
+
+        loadLocalState();
+        populateWeatherDropdown();
+
+        // Báo lỗi ngay nếu Google/Supabase trả về lỗi trên thanh URL
+        const urlParams = new URLSearchParams(window.location.search);
+        const hashParams = new URLSearchParams(window.location.hash.replace('#', ''));
+        const authError = urlParams.get('error_description') || hashParams.get('error_description');
+        if (authError) {
+            setLoginStatus('Lỗi đăng nhập Google: ' + decodeURIComponent(authError), 'error');
+            showToast('Lỗi đăng nhập Google: ' + decodeURIComponent(authError), 'error');
+        }
+
+        initAuthListener();
+        initGoogleSignInButton(); // Gọi vẽ nút Google ngay lập tức
+
+        if (supabaseClient) {
+            setInterval(() => {
+                // Chỉ đồng bộ ngầm khi màn hình đang mở và có mạng
+                if (db.currentUser && !document.hidden && navigator.onLine) {
+                    syncAllFromCloud(false);
+                }
+            }, 30000);
+
+            // Khi mở lại ứng dụng trên điện thoại, tự đồng bộ ngay 1 lần
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden && db.currentUser && navigator.onLine) {
+                    syncAllFromCloud(false);
+                }
+            });
+        }
+
+        // Theo dõi trạng thái sóng 4G / Internet ngoài vườn
+        const updateNetworkBanner = () => {
+            const banner = document.getElementById('offlineBanner');
+            if (!banner) return;
+            if (navigator.onLine) {
+                banner.classList.add('hidden');
+            } else {
+                banner.classList.remove('hidden');
+            }
+        };
+        window.addEventListener('online', () => {
+            updateNetworkBanner();
+            showToast('Đã có mạng trở lại! Đang đồng bộ dữ liệu...', 'info');
+            if (db.currentUser) syncAllFromCloud(false);
+        });
+        window.addEventListener('offline', () => {
+            updateNetworkBanner();
+            showToast('Mất kết nối mạng!', 'error');
+        });
         updateNetworkBanner();
-        showToast('Đã có mạng trở lại! Đang đồng bộ dữ liệu...', 'info');
-        if (db.currentUser) syncAllFromCloud(false);
-    });
-    window.addEventListener('offline', () => {
-        updateNetworkBanner();
-        showToast('Mất kết nối mạng!', 'error');
-    });
-    updateNetworkBanner();
-};
+    } catch (err) {
+        console.error('Lỗi khởi động ứng dụng:', err);
+        setLoginStatus('Lỗi khởi động ứng dụng: ' + err.message, 'error');
+    }
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootFarmApp);
+} else {
+    bootFarmApp();
+}
 
 let lastCloudDataSignature = '';
 let isSyncingCloud = false;
@@ -296,6 +317,8 @@ function initAuthListener() {
 const GOOGLE_CLIENT_ID = '918567613494-eamb63cuvo2o5jnuil66trj4ldnergun.apps.googleusercontent.com';
 let currentRawNonce = '';
 let googleInitRetries = 0;
+let googleInitTimer = null;
+let isGoogleBtnInitializing = false;
 
 async function generateGoogleNonce() {
     const bytes = new Uint8Array(32);
@@ -318,15 +341,26 @@ async function initGoogleSignInButton() {
 
     if (!window.google || !window.google.accounts || !window.google.accounts.id) {
         googleInitRetries++;
-        if (googleInitRetries > 15) {
-            setLoginStatus('Không tải được nút Google (hãy thử tắt trình chặn quảng cáo ABP rồi tải lại trang).', 'error');
+        if (googleInitRetries > 20) {
+            container.innerHTML = '';
+            setLoginStatus('Không tải được nút Google (có thể do trình chặn quảng cáo ABP hoặc mất mạng). Hãy tắt ABP rồi tải lại trang!', 'error');
             return;
         }
-        setTimeout(initGoogleSignInButton, 300);
+        container.innerHTML = '<div class="text-xs text-slate-400 py-3 font-medium"><i class="fa-solid fa-spinner fa-spin mr-1.5"></i>Đang tải nút đăng nhập Google...</div>';
+        clearTimeout(googleInitTimer);
+        googleInitTimer = setTimeout(initGoogleSignInButton, 300);
         return;
     }
 
+    if (isGoogleBtnInitializing) return;
+    isGoogleBtnInitializing = true;
+    googleInitRetries = 0;
+    clearTimeout(googleInitTimer);
+
     try {
+        if (!window.crypto || !window.crypto.subtle) {
+            throw new Error('Trình duyệt không hỗ trợ crypto.subtle (cần chạy qua HTTPS).');
+        }
         const { rawNonce, hashedNonce } = await generateGoogleNonce();
         currentRawNonce = rawNonce;
 
@@ -351,6 +385,8 @@ async function initGoogleSignInButton() {
     } catch (err) {
         console.error('Lỗi khởi tạo nút Google:', err);
         setLoginStatus('Lỗi khởi tạo nút Google: ' + err.message, 'error');
+    } finally {
+        isGoogleBtnInitializing = false;
     }
 }
 
@@ -3025,20 +3061,21 @@ async function handleSendChatMessage(e) {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    'Authorization': session?.access_token ? `Bearer ${session.access_token}` : ''
-                },
-                body: JSON.stringify(payload)
-            });
-        } else {
-            response = await fetch(AI_PROXY_URL, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
                     'apikey': SUPABASE_KEY,
                     'Authorization': session?.access_token ? `Bearer ${session.access_token}` : ''
                 },
                 body: JSON.stringify(payload)
             });
+        } else {
+            response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-goog-api-key': geminiApiKey
+                },
+                body: JSON.stringify(payload)
+            });
+        }
         const data = await response.json();
         
         if (!response.ok) throw new Error(data.error?.message || "Lỗi máy chủ Google");
